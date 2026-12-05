@@ -5,6 +5,7 @@ plugins {
     alias(libs.plugins.hilt)
     alias(libs.plugins.ktlint)
     alias(libs.plugins.detekt)
+    jacoco
 }
 
 android {
@@ -24,12 +25,18 @@ android {
     }
 
     buildTypes {
+        debug {
+            enableUnitTestCoverage = true
+        }
         release {
             optimization {
                 enable = true
                 packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
             }
         }
+    }
+    testCoverage {
+        jacocoVersion = libs.versions.jacoco.get()
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
@@ -43,6 +50,61 @@ android {
 detekt {
     buildUponDefaultConfig = true
     config.setFrom(rootProject.layout.projectDirectory.file("config/detekt/detekt.yml"))
+}
+
+tasks.withType<Test>().configureEach {
+    configure<JacocoTaskExtension> {
+        isIncludeNoLocationClasses = true
+        excludes = listOf("jdk.internal.*")
+    }
+}
+
+val domainClassTree =
+    fileTree(
+        layout.buildDirectory.dir("intermediates/built_in_kotlinc/debug/compileDebugKotlin/classes"),
+    ) {
+        include("com/sambal/attendancetracker/domain/**")
+    }
+
+val domainExecutionData =
+    fileTree(layout.buildDirectory) {
+        include(
+            "outputs/unit_test_code_coverage/debugUnitTest/testDebugUnitTest.exec",
+            "jacoco/testDebugUnitTest.exec",
+        )
+    }
+
+tasks.register<JacocoReport>("jacocoDomainCoverageReport") {
+    dependsOn("testDebugUnitTest")
+    group = "Reporting"
+    description = "Generates JaCoCo unit test coverage report for the domain package."
+
+    reports {
+        xml.required.set(true)
+        html.required.set(true)
+    }
+
+    classDirectories.setFrom(domainClassTree)
+    sourceDirectories.setFrom(files("src/main/java"))
+    executionData.setFrom(domainExecutionData)
+}
+
+tasks.register<JacocoCoverageVerification>("jacocoDomainCoverageVerification") {
+    dependsOn("testDebugUnitTest")
+    group = "Verification"
+    description = "Verifies that domain package instruction coverage is at least 90%."
+
+    classDirectories.setFrom(domainClassTree)
+    sourceDirectories.setFrom(files("src/main/java"))
+    executionData.setFrom(domainExecutionData)
+
+    violationRules {
+        rule {
+            limit {
+                minimum = "0.90".toBigDecimal()
+            }
+        }
+    }
 }
 
 dependencies {
