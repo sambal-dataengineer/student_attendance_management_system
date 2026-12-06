@@ -2,9 +2,13 @@ package com.sambal.attendancetracker.presentation
 
 import android.content.Context
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -12,6 +16,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.text.AnnotatedString
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
@@ -41,7 +47,12 @@ import com.sambal.attendancetracker.presentation.settings.SettingsViewModel
 import com.sambal.attendancetracker.presentation.theme.AttendanceTrackerTheme
 import com.sambal.attendancetracker.presentation.timetable.AddEditClassRoute
 import com.sambal.attendancetracker.presentation.timetable.AddEditClassViewModel
+import com.sambal.attendancetracker.presentation.timetable.TEST_TAG_END_TIME_INPUT
+import com.sambal.attendancetracker.presentation.timetable.TEST_TAG_END_TIME_PREVIEW
 import com.sambal.attendancetracker.presentation.timetable.TEST_TAG_SAVE_CLASS_BUTTON
+import com.sambal.attendancetracker.presentation.timetable.TEST_TAG_START_TIME_INPUT
+import com.sambal.attendancetracker.presentation.timetable.TEST_TAG_START_TIME_PICKER_BUTTON
+import com.sambal.attendancetracker.presentation.timetable.TEST_TAG_START_TIME_PREVIEW
 import com.sambal.attendancetracker.presentation.timetable.TEST_TAG_SUBJECT_NAME_INPUT
 import com.sambal.attendancetracker.presentation.timetable.TimetableRoute
 import com.sambal.attendancetracker.presentation.timetable.TimetableViewModel
@@ -137,7 +148,7 @@ class TimetableAndTodayUiTest {
     }
 
     @Test
-    fun addClassOnMonday_finishOnboarding_displaysInTimetableAndToday() {
+    fun addClassOnMonday_blankFieldsStartDisabled_typedPreviewsWorkAndAppearInTodayAndTimetable() {
         runBlocking {
             semesterRepository.getOrCreateCurrentSemester()
             settingsRepository.updateSetupProgress(SetupState.IN_PROGRESS, AppTime.MONDAY)
@@ -147,7 +158,27 @@ class TimetableAndTodayUiTest {
         launchAppRoot()
 
         composeRule.onNodeWithText(context.getString(R.string.onboarding_add_class)).performClick()
+
+        // Fields start blank, weight options hidden, and Save disabled until valid.
+        val hasEmptyEditableText =
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.EditableText,
+                AnnotatedString(""),
+            )
+        composeRule.onNodeWithTag(TEST_TAG_SAVE_CLASS_BUTTON).assertIsNotEnabled()
+        composeRule.onNodeWithText(context.getString(R.string.weight_one_period)).assertDoesNotExist()
+        composeRule.onNodeWithTag(TEST_TAG_START_TIME_INPUT).assert(hasEmptyEditableText)
+        composeRule.onNodeWithTag(TEST_TAG_END_TIME_INPUT).assert(hasEmptyEditableText)
+
         composeRule.onNodeWithTag(TEST_TAG_SUBJECT_NAME_INPUT).performTextInput("Maths")
+        composeRule.onNodeWithTag(TEST_TAG_START_TIME_INPUT).performTextInput("9")
+        composeRule.onNodeWithTag(TEST_TAG_END_TIME_INPUT).performTextInput("950")
+
+        composeRule.onNodeWithTag(TEST_TAG_START_TIME_PREVIEW).assertTextContains("9:00 AM")
+        composeRule.onNodeWithTag(TEST_TAG_END_TIME_PREVIEW).assertTextContains("9:50 AM")
+        composeRule.onNodeWithText(context.getString(R.string.weight_one_period)).assertIsDisplayed()
+        composeRule.onNodeWithTag(TEST_TAG_SAVE_CLASS_BUTTON).assertIsEnabled()
+
         composeRule.onNodeWithTag(TEST_TAG_SAVE_CLASS_BUTTON).performClick()
 
         composeRule.onNodeWithText("Maths").assertIsDisplayed()
@@ -174,6 +205,51 @@ class TimetableAndTodayUiTest {
         composeRule.onNode(hasText(context.getString(R.string.tab_timetable)) and isSelectable()).performClick()
         composeRule.onNodeWithText("Maths").assertIsDisplayed()
         composeRule.onNodeWithText("9:00 AM \u2013 9:50 AM").assertIsDisplayed()
+    }
+
+    @Test
+    fun timePickerCancelKeepsBlankField_andConfirmFills12HourText() {
+        val viewModel =
+            runBlocking {
+                semesterRepository.getOrCreateCurrentSemester()
+                AddEditClassViewModel(
+                    savedStateHandle = SavedStateHandle(mapOf(AddEditClassViewModel.ARG_WEEKDAY to AppTime.MONDAY)),
+                    semesterRepository = semesterRepository,
+                    subjectRepository = subjectRepository,
+                    slotRepository = slotRepository,
+                    settingsRepository = settingsRepository,
+                )
+            }
+
+        composeRule.setContent {
+            AttendanceTrackerTheme {
+                AddEditClassRoute(
+                    onNavigateBack = {},
+                    viewModel = viewModel,
+                )
+            }
+        }
+
+        // Open picker on blank Start field -> 24-hour mode has no AM/PM toggle; cancel keeps blank.
+        composeRule.onNodeWithTag(TEST_TAG_START_TIME_PICKER_BUTTON).performClick()
+        composeRule.onNodeWithText("AM").assertDoesNotExist()
+        composeRule.onNodeWithText("PM").assertDoesNotExist()
+        composeRule.onNodeWithText(context.getString(R.string.time_picker_cancel)).performClick()
+        composeRule.runOnIdle {
+            assertEquals("", viewModel.uiState.value.startTimeText)
+        }
+
+        // Invalid typed text hides error while focused and shows inline error after moving focus.
+        composeRule.onNodeWithTag(TEST_TAG_START_TIME_INPUT).performTextInput("abc")
+        composeRule.onNodeWithText(context.getString(R.string.time_error_unreadable)).assertDoesNotExist()
+        composeRule.onNodeWithTag(TEST_TAG_END_TIME_INPUT).performClick()
+        composeRule.onNodeWithText(context.getString(R.string.time_error_unreadable)).assertIsDisplayed()
+
+        // Confirming picker fills 12-hour text (9:00 AM) and clears error.
+        composeRule.onNodeWithTag(TEST_TAG_START_TIME_PICKER_BUTTON).performClick()
+        composeRule.onNodeWithText(context.getString(R.string.time_picker_confirm)).performClick()
+        composeRule.onNodeWithTag(TEST_TAG_START_TIME_PREVIEW).assertTextContains("9:00 AM")
+        composeRule.onNodeWithText(context.getString(R.string.time_error_unreadable)).assertDoesNotExist()
     }
 
     @Test
@@ -206,6 +282,10 @@ class TimetableAndTodayUiTest {
             }
         }
 
+        composeRule.onNodeWithText("Maths").performClick()
+        composeRule.onNodeWithTag(TEST_TAG_START_TIME_INPUT).performTextInput("9:00")
+        composeRule.onNodeWithTag(TEST_TAG_END_TIME_INPUT).performTextInput("9:50")
+
         val expectedWarning =
             context.getString(
                 R.string.slot_overlap_warning,
@@ -217,10 +297,8 @@ class TimetableAndTodayUiTest {
         composeRule.onNodeWithTag(TEST_TAG_SAVE_CLASS_BUTTON).assertIsNotEnabled()
 
         // Touching slot 9:50 - 10:40 resolves overlap and enables Save.
-        composeRule.runOnIdle {
-            viewModel.onStartTimeSelected(9, 50)
-            viewModel.onEndTimeSelected(10, 40)
-        }
+        composeRule.onNodeWithTag(TEST_TAG_START_TIME_INPUT).performTextReplacement("9:50")
+        composeRule.onNodeWithTag(TEST_TAG_END_TIME_INPUT).performTextReplacement("10:40")
         composeRule.onNodeWithText(expectedWarning).assertDoesNotExist()
         composeRule.onNodeWithTag(TEST_TAG_SAVE_CLASS_BUTTON).assertIsEnabled()
     }

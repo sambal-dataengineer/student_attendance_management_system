@@ -21,6 +21,8 @@ import com.sambal.attendancetracker.domain.repository.SubjectRepository
 import com.sambal.attendancetracker.domain.schedule.AppTime
 import com.sambal.attendancetracker.domain.schedule.SlotRange
 import com.sambal.attendancetracker.domain.schedule.TimeFormatter
+import com.sambal.attendancetracker.domain.schedule.TimeInputParser
+import com.sambal.attendancetracker.domain.schedule.TimeInputResult
 import com.sambal.attendancetracker.domain.schedule.TimeRange
 import com.sambal.attendancetracker.domain.schedule.findOverlap
 import com.sambal.attendancetracker.domain.text.CleanNameResult
@@ -43,13 +45,6 @@ import kotlinx.coroutines.launch
 import java.time.LocalTime
 import javax.inject.Inject
 
-private const val DEFAULT_START_HOUR = 9
-private const val DEFAULT_START_MINUTE = 0
-private const val DEFAULT_END_MINUTE = 50
-private const val DEFAULT_START_MINUTES = DEFAULT_START_HOUR * 60 + DEFAULT_START_MINUTE
-private const val DEFAULT_END_MINUTES = DEFAULT_START_HOUR * 60 + DEFAULT_END_MINUTE
-private const val MINUTES_PER_HOUR = 60
-private const val MAX_MINUTES_OF_DAY = 23 * 60 + 59
 private const val UNSELECTED_WEIGHT = -1
 private const val WEIGHT_ONE = 1
 private const val WEIGHT_TWO = 2
@@ -59,6 +54,11 @@ enum class AddEditFocusSection {
     NONE,
     TIME,
     WEIGHT,
+}
+
+enum class TimeField {
+    START,
+    END,
 }
 
 enum class SubjectNameError {
@@ -96,17 +96,46 @@ data class AddEditClassUiState(
     val openingAttendedInput: String = "",
     val openingTotalInput: String = "",
     val openingBalanceError: OpeningBalanceValidationResult? = null,
-    val startTime: LocalTime = LocalTime.of(DEFAULT_START_HOUR, DEFAULT_START_MINUTE),
-    val endTime: LocalTime = LocalTime.of(DEFAULT_START_HOUR, DEFAULT_END_MINUTE),
+    val startTimeText: String = "",
+    val endTimeText: String = "",
+    val startTimeParse: TimeInputResult = TimeInputResult.Empty,
+    val endTimeParse: TimeInputResult = TimeInputResult.Empty,
+    val showStartTimeError: Boolean = false,
+    val showEndTimeError: Boolean = false,
     val isEndBeforeOrEqualStart: Boolean = false,
     val overlapConflict: OverlapConflictUi? = null,
-    val weightSuggestion: WeightSuggestion? = WeightSuggestion.Suggested(WEIGHT_ONE),
-    val selectedWeight: Int? = WEIGHT_ONE,
+    val weightSuggestion: WeightSuggestion? = null,
+    val selectedWeight: Int? = null,
     val saveError: AddEditSaveError? = null,
     val isSaving: Boolean = false,
 ) {
+    val startTime: LocalTime?
+        get() = (startTimeParse as? TimeInputResult.Parsed)?.time
+
+    val endTime: LocalTime?
+        get() = (endTimeParse as? TimeInputResult.Parsed)?.time
+
+    val areBothTimesValid: Boolean
+        get() = startTime != null && endTime != null && !isEndBeforeOrEqualStart
+
+    val isSubjectReady: Boolean
+        get() =
+            when {
+                isEditing -> selectedSubjectId != null
+                !isNewSubject -> selectedSubjectId != null
+                else ->
+                    TextHygiene.cleanName(newSubjectName) is CleanNameResult.Valid &&
+                        duplicateSubjectMatch == null
+            }
+
     val isSaveEnabled: Boolean
-        get() = isLoaded && !isSaving && !isEndBeforeOrEqualStart && overlapConflict == null
+        get() =
+            isLoaded &&
+                !isSaving &&
+                areBothTimesValid &&
+                overlapConflict == null &&
+                isSubjectReady &&
+                selectedWeight != null
 }
 
 sealed interface AddEditClassEvent {
@@ -121,8 +150,10 @@ private data class FormInputSnapshot(
     val isOpeningExpanded: Boolean,
     val openingAttended: String,
     val openingTotal: String,
-    val startMinutes: Int,
-    val endMinutes: Int,
+    val startTimeText: String,
+    val endTimeText: String,
+    val startLeftAfterEdit: Boolean,
+    val endLeftAfterEdit: Boolean,
     val selectedWeightRaw: Int,
     val userOverrodeWeight: Boolean,
 )
@@ -134,6 +165,8 @@ private data class EphemeralValidationState(
     val openingBalanceError: OpeningBalanceValidationResult? = null,
     val saveError: AddEditSaveError? = null,
     val explicitOverlap: OverlapConflictUi? = null,
+    val startSaveAttempted: Boolean = false,
+    val endSaveAttempted: Boolean = false,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -145,7 +178,7 @@ class AddEditClassViewModel
         private val semesterRepository: SemesterRepository,
         private val subjectRepository: SubjectRepository,
         private val slotRepository: SlotRepository,
-        private val settingsRepository: SettingsRepository,
+        settingsRepository: SettingsRepository,
     ) : ViewModel() {
         val weekday: Int =
             (savedStateHandle.get<Int>(ARG_WEEKDAY) ?: AppTime.MONDAY)
@@ -167,9 +200,11 @@ class AddEditClassViewModel
         private val openingExpandedFlow = savedStateHandle.getStateFlow(KEY_OPENING_EXPANDED, false)
         private val openingAttendedFlow = savedStateHandle.getStateFlow(KEY_OPENING_ATTENDED, "")
         private val openingTotalFlow = savedStateHandle.getStateFlow(KEY_OPENING_TOTAL, "")
-        private val startMinutesFlow = savedStateHandle.getStateFlow(KEY_START_MINUTES, DEFAULT_START_MINUTES)
-        private val endMinutesFlow = savedStateHandle.getStateFlow(KEY_END_MINUTES, DEFAULT_END_MINUTES)
-        private val selectedWeightFlow = savedStateHandle.getStateFlow(KEY_SELECTED_WEIGHT, WEIGHT_ONE)
+        private val startTimeTextFlow = savedStateHandle.getStateFlow(KEY_START_TIME_TEXT, "")
+        private val endTimeTextFlow = savedStateHandle.getStateFlow(KEY_END_TIME_TEXT, "")
+        private val startLeftFlow = savedStateHandle.getStateFlow(KEY_START_LEFT_AFTER_EDIT, false)
+        private val endLeftFlow = savedStateHandle.getStateFlow(KEY_END_LEFT_AFTER_EDIT, false)
+        private val selectedWeightFlow = savedStateHandle.getStateFlow(KEY_SELECTED_WEIGHT, UNSELECTED_WEIGHT)
         private val userOverrodeWeightFlow = savedStateHandle.getStateFlow(KEY_USER_OVERRODE_WEIGHT, false)
 
         private val ephemeralState = MutableStateFlow(EphemeralValidationState())
@@ -204,14 +239,20 @@ class AddEditClassViewModel
                     Triple(expanded, attended, total)
                 },
                 combine(
-                    startMinutesFlow,
-                    endMinutesFlow,
+                    startTimeTextFlow,
+                    endTimeTextFlow,
+                    startLeftFlow,
+                    endLeftFlow,
+                ) { startText, endText, startLeft, endLeft ->
+                    Quad(startText, endText, startLeft, endLeft)
+                },
+                combine(
                     selectedWeightFlow,
                     userOverrodeWeightFlow,
-                ) { start, end, weight, overrode ->
-                    Quad(start, end, weight, overrode)
+                ) { weight, overrode ->
+                    weight to overrode
                 },
-            ) { subjectPart, openingPart, schedulePart ->
+            ) { subjectPart, openingPart, timePart, weightPart ->
                 FormInputSnapshot(
                     isNewSubject = subjectPart.first,
                     selectedSubjectId = subjectPart.second,
@@ -220,10 +261,12 @@ class AddEditClassViewModel
                     isOpeningExpanded = openingPart.first,
                     openingAttended = openingPart.second,
                     openingTotal = openingPart.third,
-                    startMinutes = schedulePart.first,
-                    endMinutes = schedulePart.second,
-                    selectedWeightRaw = schedulePart.third,
-                    userOverrodeWeight = schedulePart.fourth,
+                    startTimeText = timePart.first,
+                    endTimeText = timePart.second,
+                    startLeftAfterEdit = timePart.third,
+                    endLeftAfterEdit = timePart.fourth,
+                    selectedWeightRaw = weightPart.first,
+                    userOverrodeWeight = weightPart.second,
                 )
             }
 
@@ -259,7 +302,6 @@ class AddEditClassViewModel
         init {
             viewModelScope.launch {
                 val semester = semesterRepository.getOrCreateCurrentSemester()
-                val settings = settingsRepository.getSettings()
                 val subjects = subjectRepository.observeActiveSubjects(semester.id).first()
                 val weekdaySlots = slotRepository.getSlotsForWeekday(weekday)
 
@@ -269,7 +311,6 @@ class AddEditClassViewModel
                         editingSlotId = editingSlotId,
                         subjects = subjects,
                         weekdaySlots = weekdaySlots,
-                        periodMinutes = settings.periodMinutes,
                     )
                     savedStateHandle[KEY_INITIALIZED] = true
                 }
@@ -277,24 +318,16 @@ class AddEditClassViewModel
             }
         }
 
-        fun onSelectExistingSubject(
-            subjectId: String,
+        fun onSelectSubject(
+            subjectId: String?,
             clearDraftName: Boolean = false,
         ) {
             if (editingSlotId != null) return
-            savedStateHandle[KEY_IS_NEW_SUBJECT] = false
+            savedStateHandle[KEY_IS_NEW_SUBJECT] = subjectId == null
             savedStateHandle[KEY_SELECTED_SUBJECT_ID] = subjectId
             if (clearDraftName) {
                 savedStateHandle[KEY_NEW_SUBJECT_NAME] = ""
             }
-            savedStateHandle[KEY_DUPLICATE_DISMISSED] = false
-            ephemeralState.update { it.copy(subjectNameError = null, saveError = null) }
-        }
-
-        fun onSelectNewSubjectMode() {
-            if (editingSlotId != null) return
-            savedStateHandle[KEY_IS_NEW_SUBJECT] = true
-            savedStateHandle[KEY_SELECTED_SUBJECT_ID] = null
             savedStateHandle[KEY_DUPLICATE_DISMISSED] = false
             ephemeralState.update { it.copy(subjectNameError = null, saveError = null) }
         }
@@ -329,24 +362,38 @@ class AddEditClassViewModel
             ephemeralState.update { it.copy(openingBalanceError = null, saveError = null) }
         }
 
-        fun onStartTimeSelected(
-            hour: Int,
-            minute: Int,
+        fun onTimeTextChange(
+            field: TimeField,
+            raw: String,
         ) {
-            savedStateHandle[KEY_START_MINUTES] = hour * MINUTES_PER_HOUR + minute
+            val textKey = if (field == TimeField.START) KEY_START_TIME_TEXT else KEY_END_TIME_TEXT
+            val leftKey = if (field == TimeField.START) KEY_START_LEFT_AFTER_EDIT else KEY_END_LEFT_AFTER_EDIT
+            savedStateHandle[textKey] = raw
+            savedStateHandle[leftKey] = false
             savedStateHandle[KEY_USER_OVERRODE_WEIGHT] = false
             savedStateHandle[KEY_SELECTED_WEIGHT] = UNSELECTED_WEIGHT
-            ephemeralState.update { it.copy(saveError = null, explicitOverlap = null) }
+            ephemeralState.update {
+                it.copy(
+                    saveError = null,
+                    explicitOverlap = null,
+                    startSaveAttempted = if (field == TimeField.START) false else it.startSaveAttempted,
+                    endSaveAttempted = if (field == TimeField.END) false else it.endSaveAttempted,
+                )
+            }
         }
 
-        fun onEndTimeSelected(
+        fun onTimeFocusLost(field: TimeField) {
+            val leftKey = if (field == TimeField.START) KEY_START_LEFT_AFTER_EDIT else KEY_END_LEFT_AFTER_EDIT
+            savedStateHandle[leftKey] = true
+        }
+
+        fun onTimePicked(
+            field: TimeField,
             hour: Int,
             minute: Int,
         ) {
-            savedStateHandle[KEY_END_MINUTES] = hour * MINUTES_PER_HOUR + minute
-            savedStateHandle[KEY_USER_OVERRODE_WEIGHT] = false
-            savedStateHandle[KEY_SELECTED_WEIGHT] = UNSELECTED_WEIGHT
-            ephemeralState.update { it.copy(saveError = null, explicitOverlap = null) }
+            val formatted = TimeFormatter.formatTime12Hour(LocalTime.of(hour, minute))
+            onTimeTextChange(field, formatted)
         }
 
         fun onWeightSelected(weight: Int) {
@@ -357,14 +404,19 @@ class AddEditClassViewModel
         }
 
         fun onSave() {
+            ephemeralState.update { it.copy(startSaveAttempted = true, endSaveAttempted = true) }
             val current = uiState.value
+            val start = current.startTime
+            val end = current.endTime
             val chosenWeight = current.selectedWeight
-            val canAttemptSave =
+            val timesReady =
                 current.isLoaded &&
                     !current.isSaving &&
+                    start != null &&
+                    end != null &&
                     !current.isEndBeforeOrEqualStart &&
                     current.overlapConflict == null
-            if (!canAttemptSave) return
+            if (!timesReady) return
 
             if (chosenWeight == null) {
                 ephemeralState.update { it.copy(saveError = AddEditSaveError.WEIGHT_REQUIRED) }
@@ -386,7 +438,7 @@ class AddEditClassViewModel
                     weekday = weekday,
                     editingSlotId = editingSlotId,
                     state = current,
-                    timeRange = TimeRange(current.startTime, current.endTime),
+                    timeRange = TimeRange(requireNotNull(start), requireNotNull(end)),
                     weight = chosenWeight,
                     opening = opening,
                     semesterRepository = semesterRepository,
@@ -421,8 +473,10 @@ class AddEditClassViewModel
             internal const val KEY_OPENING_EXPANDED = "form_opening_expanded"
             internal const val KEY_OPENING_ATTENDED = "form_opening_attended"
             internal const val KEY_OPENING_TOTAL = "form_opening_total"
-            internal const val KEY_START_MINUTES = "form_start_minutes"
-            internal const val KEY_END_MINUTES = "form_end_minutes"
+            internal const val KEY_START_TIME_TEXT = "form_start_time_text"
+            internal const val KEY_END_TIME_TEXT = "form_end_time_text"
+            internal const val KEY_START_LEFT_AFTER_EDIT = "form_start_left_after_edit"
+            internal const val KEY_END_LEFT_AFTER_EDIT = "form_end_left_after_edit"
             internal const val KEY_SELECTED_WEIGHT = "form_selected_weight"
             internal const val KEY_USER_OVERRODE_WEIGHT = "form_user_overrode_weight"
         }
@@ -433,25 +487,27 @@ private fun initializeFormDefaults(
     editingSlotId: String?,
     subjects: List<SubjectWithBalance>,
     weekdaySlots: List<ClassSlot>,
-    periodMinutes: Int,
 ) {
     val existingSlot = editingSlotId?.let { id -> weekdaySlots.firstOrNull { it.id == id } }
     if (existingSlot != null) {
         savedStateHandle[AddEditClassViewModel.KEY_IS_NEW_SUBJECT] = false
         savedStateHandle[AddEditClassViewModel.KEY_SELECTED_SUBJECT_ID] = existingSlot.subjectId
-        savedStateHandle[AddEditClassViewModel.KEY_START_MINUTES] = existingSlot.timeRange.start.toMinutesOfDay()
-        savedStateHandle[AddEditClassViewModel.KEY_END_MINUTES] = existingSlot.timeRange.end.toMinutesOfDay()
+        savedStateHandle[AddEditClassViewModel.KEY_START_TIME_TEXT] =
+            TimeFormatter.formatTime12Hour(existingSlot.timeRange.start)
+        savedStateHandle[AddEditClassViewModel.KEY_END_TIME_TEXT] =
+            TimeFormatter.formatTime12Hour(existingSlot.timeRange.end)
         savedStateHandle[AddEditClassViewModel.KEY_SELECTED_WEIGHT] = existingSlot.weight
         savedStateHandle[AddEditClassViewModel.KEY_USER_OVERRODE_WEIGHT] = true
     } else {
-        val defaultEnd = (DEFAULT_START_MINUTES + periodMinutes).coerceAtMost(MAX_MINUTES_OF_DAY)
         savedStateHandle[AddEditClassViewModel.KEY_IS_NEW_SUBJECT] = subjects.isEmpty()
         savedStateHandle[AddEditClassViewModel.KEY_SELECTED_SUBJECT_ID] = null
-        savedStateHandle[AddEditClassViewModel.KEY_START_MINUTES] = DEFAULT_START_MINUTES
-        savedStateHandle[AddEditClassViewModel.KEY_END_MINUTES] = defaultEnd
-        savedStateHandle[AddEditClassViewModel.KEY_SELECTED_WEIGHT] = WEIGHT_ONE
+        savedStateHandle[AddEditClassViewModel.KEY_START_TIME_TEXT] = ""
+        savedStateHandle[AddEditClassViewModel.KEY_END_TIME_TEXT] = ""
+        savedStateHandle[AddEditClassViewModel.KEY_SELECTED_WEIGHT] = UNSELECTED_WEIGHT
         savedStateHandle[AddEditClassViewModel.KEY_USER_OVERRODE_WEIGHT] = false
     }
+    savedStateHandle[AddEditClassViewModel.KEY_START_LEFT_AFTER_EDIT] = false
+    savedStateHandle[AddEditClassViewModel.KEY_END_LEFT_AFTER_EDIT] = false
 }
 
 private fun buildUiState(
@@ -464,13 +520,15 @@ private fun buildUiState(
     periodMinutes: Int,
     ephemeral: EphemeralValidationState,
 ): AddEditClassUiState {
-    val startTime = form.startMinutes.toLocalTime()
-    val endTime = form.endMinutes.toLocalTime()
-    val isEndBeforeOrEqualStart = !endTime.isAfter(startTime)
+    val startParse = TimeInputParser.parse(form.startTimeText)
+    val endParse = TimeInputParser.parse(form.endTimeText)
+    val startTime = (startParse as? TimeInputResult.Parsed)?.time
+    val endTime = (endParse as? TimeInputResult.Parsed)?.time
+    val isEndBeforeOrEqualStart = startTime != null && endTime != null && !endTime.isAfter(startTime)
     val subjectsById = subjects.associate { it.subject.id to it.subject.name }
 
     val overlapConflict =
-        if (isEndBeforeOrEqualStart) {
+        if (startTime == null || endTime == null || isEndBeforeOrEqualStart) {
             null
         } else {
             val slotRanges =
@@ -488,7 +546,7 @@ private fun buildUiState(
         }
 
     val weightSuggestion =
-        if (isEndBeforeOrEqualStart) {
+        if (startTime == null || endTime == null || isEndBeforeOrEqualStart) {
             null
         } else {
             suggestWeight(TimeRange(startTime, endTime).durationMinutes, periodMinutes)
@@ -510,8 +568,12 @@ private fun buildUiState(
         openingAttendedInput = form.openingAttended,
         openingTotalInput = form.openingTotal,
         openingBalanceError = ephemeral.openingBalanceError,
-        startTime = startTime,
-        endTime = endTime,
+        startTimeText = form.startTimeText,
+        endTimeText = form.endTimeText,
+        startTimeParse = startParse,
+        endTimeParse = endParse,
+        showStartTimeError = shouldShowTimeError(startParse, form.startLeftAfterEdit, ephemeral.startSaveAttempted),
+        showEndTimeError = shouldShowTimeError(endParse, form.endLeftAfterEdit, ephemeral.endSaveAttempted),
         isEndBeforeOrEqualStart = isEndBeforeOrEqualStart,
         overlapConflict = overlapConflict,
         weightSuggestion = weightSuggestion,
@@ -520,6 +582,17 @@ private fun buildUiState(
         isSaving = ephemeral.isSaving,
     )
 }
+
+private fun shouldShowTimeError(
+    parseResult: TimeInputResult,
+    leftAfterEdit: Boolean,
+    saveAttempted: Boolean,
+): Boolean =
+    when (parseResult) {
+        is TimeInputResult.Parsed -> false
+        TimeInputResult.Invalid -> leftAfterEdit || saveAttempted
+        TimeInputResult.Empty -> saveAttempted
+    }
 
 private fun resolveEffectiveWeight(
     form: FormInputSnapshot,
@@ -668,10 +741,3 @@ private fun SlotOverlapException.toOverlapConflictUi(weekday: Int): OverlapConfl
         weekday = weekday,
         formattedRange = TimeFormatter.formatRange12Hour(conflictingSlot.range),
     )
-
-private fun LocalTime.toMinutesOfDay(): Int = hour * MINUTES_PER_HOUR + minute
-
-private fun Int.toLocalTime(): LocalTime {
-    val clamped = coerceIn(0, MAX_MINUTES_OF_DAY)
-    return LocalTime.of(clamped / MINUTES_PER_HOUR, clamped % MINUTES_PER_HOUR)
-}

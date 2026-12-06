@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -47,9 +49,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -57,6 +65,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sambal.attendancetracker.R
 import com.sambal.attendancetracker.domain.attendance.WeightSuggestion
 import com.sambal.attendancetracker.domain.schedule.TimeFormatter
+import com.sambal.attendancetracker.domain.schedule.TimeInputResult
 import com.sambal.attendancetracker.presentation.components.OpeningBalanceFields
 import com.sambal.attendancetracker.presentation.components.weekdayFullNameRes
 import com.sambal.attendancetracker.presentation.theme.AttendanceTrackerTheme
@@ -65,22 +74,23 @@ import java.time.LocalTime
 private val SCREEN_PADDING = 20.dp
 private val SECTION_GAP = 16.dp
 private val SMALL_GAP = 8.dp
+private val PREVIEW_NOTE_GAP = 6.dp
 private val MIN_TOUCH_HEIGHT = 48.dp
 private val BACK_BUTTON_SIZE = 48.dp
 private val CARD_PADDING = 16.dp
 private const val WEIGHT_ONE = 1
 private const val WEIGHT_TWO = 2
+private const val DEFAULT_PICKER_HOUR = 9
+private const val DEFAULT_PICKER_MINUTE = 0
 
 const val TEST_TAG_SUBJECT_NAME_INPUT = "add_edit_subject_name_input"
-const val TEST_TAG_START_TIME_BUTTON = "add_edit_start_time_button"
-const val TEST_TAG_END_TIME_BUTTON = "add_edit_end_time_button"
+const val TEST_TAG_START_TIME_INPUT = "add_edit_start_time_input"
+const val TEST_TAG_END_TIME_INPUT = "add_edit_end_time_input"
+const val TEST_TAG_START_TIME_PREVIEW = "add_edit_start_time_preview"
+const val TEST_TAG_END_TIME_PREVIEW = "add_edit_end_time_preview"
+const val TEST_TAG_START_TIME_PICKER_BUTTON = "add_edit_start_time_picker_button"
+const val TEST_TAG_END_TIME_PICKER_BUTTON = "add_edit_end_time_picker_button"
 const val TEST_TAG_SAVE_CLASS_BUTTON = "add_edit_save_button"
-
-private enum class ActiveTimePicker {
-    NONE,
-    START,
-    END,
-}
 
 @Composable
 fun AddEditClassRoute(
@@ -101,16 +111,17 @@ fun AddEditClassRoute(
     AddEditClassScreen(
         state = uiState,
         onNavigateBack = onNavigateBack,
-        onSelectExistingSubject = { viewModel.onSelectExistingSubject(it) },
-        onSelectNewSubjectMode = viewModel::onSelectNewSubjectMode,
+        onSelectExistingSubject = { viewModel.onSelectSubject(it) },
+        onSelectNewSubjectMode = { viewModel.onSelectSubject(null) },
         onNewSubjectNameChange = viewModel::onNewSubjectNameChange,
-        onUseExistingDuplicate = { viewModel.onSelectExistingSubject(it, clearDraftName = true) },
+        onUseExistingDuplicate = { viewModel.onSelectSubject(it, clearDraftName = true) },
         onKeepEditingDuplicate = viewModel::onKeepEditingDuplicate,
         onToggleOpeningExpanded = viewModel::onToggleOpeningExpanded,
         onOpeningAttendedChange = { viewModel.onOpeningInputsChange(it, uiState.openingTotalInput) },
         onOpeningTotalChange = { viewModel.onOpeningInputsChange(uiState.openingAttendedInput, it) },
-        onStartTimeSelected = viewModel::onStartTimeSelected,
-        onEndTimeSelected = viewModel::onEndTimeSelected,
+        onTimeTextChange = viewModel::onTimeTextChange,
+        onTimeFocusLost = viewModel::onTimeFocusLost,
+        onTimePicked = viewModel::onTimePicked,
         onWeightSelected = viewModel::onWeightSelected,
         onSave = viewModel::onSave,
         modifier = modifier,
@@ -130,13 +141,14 @@ fun AddEditClassScreen(
     onToggleOpeningExpanded: () -> Unit,
     onOpeningAttendedChange: (String) -> Unit,
     onOpeningTotalChange: (String) -> Unit,
-    onStartTimeSelected: (Int, Int) -> Unit,
-    onEndTimeSelected: (Int, Int) -> Unit,
+    onTimeTextChange: (TimeField, String) -> Unit,
+    onTimeFocusLost: (TimeField) -> Unit,
+    onTimePicked: (TimeField, Int, Int) -> Unit,
     onWeightSelected: (Int) -> Unit,
     onSave: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var activePicker by remember { mutableStateOf(ActiveTimePicker.NONE) }
+    var activePickerField by remember { mutableStateOf<TimeField?>(null) }
     val timeBringIntoView = remember { BringIntoViewRequester() }
     val weightBringIntoView = remember { BringIntoViewRequester() }
 
@@ -219,20 +231,23 @@ fun AddEditClassScreen(
 
                 TimeSection(
                     state = state,
-                    onOpenStartPicker = { activePicker = ActiveTimePicker.START },
-                    onOpenEndPicker = { activePicker = ActiveTimePicker.END },
+                    onTimeTextChange = onTimeTextChange,
+                    onTimeFocusLost = onTimeFocusLost,
+                    onOpenPicker = { activePickerField = it },
                     modifier = Modifier.bringIntoViewRequester(timeBringIntoView),
                 )
 
-                Spacer(modifier = Modifier.height(SECTION_GAP))
-                HorizontalDivider()
-                Spacer(modifier = Modifier.height(SECTION_GAP))
+                if (state.areBothTimesValid) {
+                    Spacer(modifier = Modifier.height(SECTION_GAP))
+                    HorizontalDivider()
+                    Spacer(modifier = Modifier.height(SECTION_GAP))
 
-                WeightSection(
-                    state = state,
-                    onWeightSelected = onWeightSelected,
-                    modifier = Modifier.bringIntoViewRequester(weightBringIntoView),
-                )
+                    WeightSection(
+                        state = state,
+                        onWeightSelected = onWeightSelected,
+                        modifier = Modifier.bringIntoViewRequester(weightBringIntoView),
+                    )
+                }
 
                 state.saveError?.let { error ->
                     Spacer(modifier = Modifier.height(SECTION_GAP))
@@ -259,19 +274,19 @@ fun AddEditClassScreen(
         }
     }
 
-    if (activePicker != ActiveTimePicker.NONE) {
+    activePickerField?.let { field ->
+        val fallbackTime = LocalTime.of(DEFAULT_PICKER_HOUR, DEFAULT_PICKER_MINUTE)
         val initialTime =
-            if (activePicker == ActiveTimePicker.START) state.startTime else state.endTime
+            when (field) {
+                TimeField.START -> state.startTime ?: fallbackTime
+                TimeField.END -> state.endTime ?: fallbackTime
+            }
         MaterialTimePickerDialog(
             initialTime = initialTime,
-            onDismiss = { activePicker = ActiveTimePicker.NONE },
+            onDismiss = { activePickerField = null },
             onConfirm = { hour, minute ->
-                if (activePicker == ActiveTimePicker.START) {
-                    onStartTimeSelected(hour, minute)
-                } else {
-                    onEndTimeSelected(hour, minute)
-                }
-                activePicker = ActiveTimePicker.NONE
+                onTimePicked(field, hour, minute)
+                activePickerField = null
             },
         )
     }
@@ -409,10 +424,14 @@ private fun SubjectSection(
 @Composable
 private fun TimeSection(
     state: AddEditClassUiState,
-    onOpenStartPicker: () -> Unit,
-    onOpenEndPicker: () -> Unit,
+    onTimeTextChange: (TimeField, String) -> Unit,
+    onTimeFocusLost: (TimeField) -> Unit,
+    onOpenPicker: (TimeField) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val focusManager = LocalFocusManager.current
+    val endFocusRequester = remember { FocusRequester() }
+
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
             text = stringResource(R.string.add_edit_time_section),
@@ -421,29 +440,40 @@ private fun TimeSection(
         )
         Spacer(modifier = Modifier.height(SMALL_GAP))
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(SMALL_GAP),
-        ) {
-            TimeValueCard(
-                label = stringResource(R.string.add_edit_start_time_label),
-                value = TimeFormatter.formatTime12Hour(state.startTime),
-                onClick = onOpenStartPicker,
-                modifier =
-                    Modifier
-                        .weight(1f)
-                        .testTag(TEST_TAG_START_TIME_BUTTON),
-            )
-            TimeValueCard(
-                label = stringResource(R.string.add_edit_end_time_label),
-                value = TimeFormatter.formatTime12Hour(state.endTime),
-                onClick = onOpenEndPicker,
-                modifier =
-                    Modifier
-                        .weight(1f)
-                        .testTag(TEST_TAG_END_TIME_BUTTON),
-            )
-        }
+        TimeInputField(
+            value = state.startTimeText,
+            parseResult = state.startTimeParse,
+            showError = state.showStartTimeError,
+            label = stringResource(R.string.add_edit_start_time_label),
+            placeholder = stringResource(R.string.add_edit_start_time_placeholder),
+            imeAction = ImeAction.Next,
+            keyboardActions = KeyboardActions(onNext = { endFocusRequester.requestFocus() }),
+            onValueChange = { onTimeTextChange(TimeField.START, it) },
+            onFocusLost = { onTimeFocusLost(TimeField.START) },
+            onOpenPicker = { onOpenPicker(TimeField.START) },
+            inputTag = TEST_TAG_START_TIME_INPUT,
+            previewTag = TEST_TAG_START_TIME_PREVIEW,
+            pickerButtonTag = TEST_TAG_START_TIME_PICKER_BUTTON,
+        )
+
+        Spacer(modifier = Modifier.height(SMALL_GAP))
+
+        TimeInputField(
+            value = state.endTimeText,
+            parseResult = state.endTimeParse,
+            showError = state.showEndTimeError,
+            label = stringResource(R.string.add_edit_end_time_label),
+            placeholder = stringResource(R.string.add_edit_end_time_placeholder),
+            imeAction = ImeAction.Done,
+            keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+            onValueChange = { onTimeTextChange(TimeField.END, it) },
+            onFocusLost = { onTimeFocusLost(TimeField.END) },
+            onOpenPicker = { onOpenPicker(TimeField.END) },
+            inputTag = TEST_TAG_END_TIME_INPUT,
+            previewTag = TEST_TAG_END_TIME_PREVIEW,
+            pickerButtonTag = TEST_TAG_END_TIME_PICKER_BUTTON,
+            modifier = Modifier.focusRequester(endFocusRequester),
+        )
 
         if (state.isEndBeforeOrEqualStart) {
             Spacer(modifier = Modifier.height(SMALL_GAP))
@@ -480,30 +510,100 @@ private fun TimeSection(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TimeValueCard(
-    label: String,
+private fun TimeInputField(
     value: String,
-    onClick: () -> Unit,
+    parseResult: TimeInputResult,
+    showError: Boolean,
+    label: String,
+    placeholder: String,
+    imeAction: ImeAction,
+    keyboardActions: KeyboardActions,
+    onValueChange: (String) -> Unit,
+    onFocusLost: () -> Unit,
+    onOpenPicker: () -> Unit,
+    inputTag: String,
+    previewTag: String,
+    pickerButtonTag: String,
     modifier: Modifier = Modifier,
 ) {
-    OutlinedCard(
-        onClick = onClick,
-        modifier = modifier.heightIn(min = MIN_TOUCH_HEIGHT),
-    ) {
-        Column(modifier = Modifier.padding(CARD_PADDING)) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-        }
-    }
+    var hadFocus by remember { mutableStateOf(false) }
+    val parsed = parseResult as? TimeInputResult.Parsed
+
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(text = label) },
+        placeholder = { Text(text = placeholder) },
+        singleLine = true,
+        isError = showError,
+        keyboardOptions =
+            KeyboardOptions(
+                keyboardType = KeyboardType.Text,
+                imeAction = imeAction,
+            ),
+        keyboardActions = keyboardActions,
+        trailingIcon = {
+            IconButton(
+                onClick = onOpenPicker,
+                modifier =
+                    Modifier
+                        .size(MIN_TOUCH_HEIGHT)
+                        .testTag(pickerButtonTag),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_schedule),
+                    contentDescription = stringResource(R.string.time_picker_button_cd),
+                )
+            }
+        },
+        supportingText =
+            when {
+                showError -> {
+                    {
+                        Text(
+                            text = stringResource(R.string.time_error_unreadable),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+                parsed != null -> {
+                    {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(PREVIEW_NOTE_GAP),
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Text(
+                                text = TimeFormatter.formatTime12Hour(parsed.time),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.testTag(previewTag),
+                            )
+                            if (parsed.wasInferred) {
+                                Text(
+                                    text = stringResource(R.string.time_inferred_note),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+                else -> null
+            },
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .onFocusChanged { focusState ->
+                    if (focusState.isFocused) {
+                        hadFocus = true
+                    } else if (hadFocus) {
+                        hadFocus = false
+                        onFocusLost()
+                    }
+                }.testTag(inputTag),
+    )
 }
 
 @Composable
@@ -560,7 +660,7 @@ private fun MaterialTimePickerDialog(
         rememberTimePickerState(
             initialHour = initialTime.hour,
             initialMinute = initialTime.minute,
-            is24Hour = false,
+            is24Hour = true,
         )
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -608,6 +708,12 @@ private fun AddEditClassScreenPreview() {
                         isLoaded = true,
                         isNewSubject = true,
                         newSubjectName = "Maths",
+                        startTimeText = "9",
+                        endTimeText = "950",
+                        startTimeParse = TimeInputResult.Parsed(LocalTime.of(9, 0), wasInferred = true),
+                        endTimeParse = TimeInputResult.Parsed(LocalTime.of(9, 50), wasInferred = true),
+                        weightSuggestion = WeightSuggestion.Suggested(WEIGHT_ONE),
+                        selectedWeight = WEIGHT_ONE,
                     ),
                 onNavigateBack = {},
                 onSelectExistingSubject = {},
@@ -618,8 +724,9 @@ private fun AddEditClassScreenPreview() {
                 onToggleOpeningExpanded = {},
                 onOpeningAttendedChange = {},
                 onOpeningTotalChange = {},
-                onStartTimeSelected = { _, _ -> },
-                onEndTimeSelected = { _, _ -> },
+                onTimeTextChange = { _, _ -> },
+                onTimeFocusLost = {},
+                onTimePicked = { _, _, _ -> },
                 onWeightSelected = {},
                 onSave = {},
             )

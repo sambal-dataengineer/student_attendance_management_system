@@ -96,6 +96,11 @@
     <string name="add_edit_time_section">Time</string>
     <string name="add_edit_start_time_label">Start time</string>
     <string name="add_edit_end_time_label">End time</string>
+    <string name="add_edit_start_time_placeholder">e.g. 9:00 or 9:00 AM</string>
+    <string name="add_edit_end_time_placeholder">e.g. 9:50 or 2:30 PM</string>
+    <string name="time_picker_button_cd">Pick a time</string>
+    <string name="time_inferred_note">(guessed AM/PM; add am/pm to change)</string>
+    <string name="time_error_unreadable">I couldn\'t read that time. Try something like 9:00 or 2:30 PM.</string>
     <string name="time_picker_confirm">OK</string>
     <string name="time_picker_cancel">Cancel</string>
     <string name="time_error_end_before_start">The end time must be after the start time.</string>
