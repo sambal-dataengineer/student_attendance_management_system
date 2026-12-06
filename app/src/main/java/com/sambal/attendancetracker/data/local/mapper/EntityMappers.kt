@@ -89,5 +89,6 @@ internal fun ClassSlotEntity.toDomain(): ClassSlot =
         weight = weight,
         archivedAt = archivedAt?.let(Instant::ofEpochMilli),
         updatedAt = Instant.ofEpochMilli(updatedAt),
+        createdAt = Instant.ofEpochMilli(createdAt),
         version = version,
     )

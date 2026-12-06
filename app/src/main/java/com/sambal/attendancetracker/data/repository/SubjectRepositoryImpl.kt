@@ -36,6 +36,9 @@ class SubjectRepositoryImpl
         override fun observeActiveSubjects(semesterId: String): Flow<List<SubjectWithBalance>> =
             subjectDao.observeActiveWithBalance(semesterId).map { rows -> rows.map { it.toDomain() } }
 
+        override fun observeAllSubjects(semesterId: String): Flow<List<SubjectWithBalance>> =
+            subjectDao.observeAllWithBalance(semesterId).map { rows -> rows.map { it.toDomain() } }
+
         override fun observeSubject(subjectId: String): Flow<SubjectWithBalance?> =
             subjectDao.observeWithBalance(subjectId).map { row -> row?.toDomain() }
 

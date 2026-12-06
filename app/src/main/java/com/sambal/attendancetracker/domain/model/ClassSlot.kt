@@ -16,6 +16,7 @@ data class ClassSlot(
     val weight: Int,
     val archivedAt: Instant? = null,
     val updatedAt: Instant,
+    val createdAt: Instant = updatedAt,
     val version: Int = 1,
 ) {
     init {

@@ -25,6 +25,9 @@ object AppRoutes {
     const val TAB_STATS = "tab/stats"
     const val TAB_SETTINGS = "tab/settings"
 
+    const val CHECKIN_PENDING = "checkin/pending"
+    const val CHECKIN_HISTORY = "checkin/history"
+
     fun addEditClassRoute(
         weekday: Int,
         slotId: String? = null,

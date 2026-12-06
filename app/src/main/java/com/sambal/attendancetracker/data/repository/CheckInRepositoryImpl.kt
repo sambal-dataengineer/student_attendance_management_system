@@ -60,6 +60,12 @@ class CheckInRepositoryImpl internal constructor(
             row?.let { AttendanceCount(attended = it.attended, total = it.total) }
         }
 
+    override fun observeAnswered(): Flow<List<CheckIn>> =
+        checkInDao.observeAnswered().map { entities -> entities.map { it.toDomain() } }
+
+    override suspend fun getMostRecentlyAnswered(minAnsweredAt: Instant): CheckIn? =
+        checkInDao.getMostRecentlyAnswered(minAnsweredAt.toEpochMilli())?.toDomain()
+
     override suspend fun getById(checkInId: String): CheckIn? = checkInDao.getById(checkInId)?.toDomain()
 
     override suspend fun insertIdempotently(checkIn: CheckIn): Boolean =

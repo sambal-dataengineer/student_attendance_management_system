@@ -1,21 +1,29 @@
 package com.sambal.attendancetracker.presentation.today
 
-import com.sambal.attendancetracker.domain.model.ClassSlot
-import com.sambal.attendancetracker.domain.model.OpeningBalance
-import com.sambal.attendancetracker.domain.model.Semester
-import com.sambal.attendancetracker.domain.model.Subject
-import com.sambal.attendancetracker.domain.model.SubjectWithBalance
-import com.sambal.attendancetracker.domain.repository.SemesterRepository
-import com.sambal.attendancetracker.domain.repository.SlotRepository
-import com.sambal.attendancetracker.domain.repository.SubjectRepository
-import com.sambal.attendancetracker.domain.schedule.TimeRange
+import app.cash.turbine.test
+import com.sambal.attendancetracker.domain.model.Answer
+import com.sambal.attendancetracker.domain.model.AppSettings
+import com.sambal.attendancetracker.domain.model.AttendanceCount
+import com.sambal.attendancetracker.domain.model.SetupState
+import com.sambal.attendancetracker.domain.model.TargetStatus
+import com.sambal.attendancetracker.domain.schedule.AppTime
+import com.sambal.attendancetracker.domain.usecase.AnswerCheckIn
+import com.sambal.attendancetracker.domain.usecase.EnsureCheckIns
+import com.sambal.attendancetracker.domain.usecase.ObservePendingCheckIns
+import com.sambal.attendancetracker.domain.usecase.UndoLastAnswer
 import com.sambal.attendancetracker.presentation.timetable.TimetableViewModel
+import com.sambal.attendancetracker.testfakes.FakeCheckInRepository
+import com.sambal.attendancetracker.testfakes.FakeHolidayRepository
+import com.sambal.attendancetracker.testfakes.FakeSemesterRepository
+import com.sambal.attendancetracker.testfakes.FakeSettingsRepository
+import com.sambal.attendancetracker.testfakes.FakeSlotRepository
+import com.sambal.attendancetracker.testfakes.FakeSubjectRepository
+import com.sambal.attendancetracker.testfakes.MutableClock
+import com.sambal.attendancetracker.testfakes.testSlot
+import com.sambal.attendancetracker.testfakes.testSubject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -25,33 +33,38 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
-import java.time.ZoneId
-import java.time.ZoneOffset
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TodayAndTimetableViewModelTest {
     private val testDispatcher = StandardTestDispatcher()
 
     private lateinit var mutableClock: MutableClock
+    private lateinit var settingsRepository: FakeSettingsRepository
     private lateinit var semesterRepository: FakeSemesterRepository
     private lateinit var subjectRepository: FakeSubjectRepository
     private lateinit var slotRepository: FakeSlotRepository
+    private lateinit var holidayRepository: FakeHolidayRepository
+    private lateinit var checkInRepository: FakeCheckInRepository
 
     @Before
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
         // 2026-12-07T18:45:00Z is Monday UTC, Tuesday 00:15 IST (weekday = 1).
         mutableClock = MutableClock(Instant.parse("2026-12-07T18:45:00Z"))
+        settingsRepository = FakeSettingsRepository(AppSettings(targetPercent = 75, setupState = SetupState.ACTIVE))
         semesterRepository = FakeSemesterRepository()
         subjectRepository = FakeSubjectRepository()
         slotRepository = FakeSlotRepository()
+        holidayRepository = FakeHolidayRepository()
+        checkInRepository = FakeCheckInRepository(subjectRepository)
     }
 
     @After
@@ -62,19 +75,17 @@ class TodayAndTimetableViewModelTest {
     @Test
     fun todayViewModel_usesIstWeekday_ordersByStartTime_andRefreshesOnDateChange() =
         runTest(testDispatcher) {
-            subjectRepository.setSubjects(
-                listOf(subject("s1", "Maths"), subject("s2", "Physics Lab"), subject("s3", "Chemistry")),
-            )
+            subjectRepository.flow.value =
+                listOf(testSubject("s1", "Maths"), testSubject("s2", "Physics Lab"), testSubject("s3", "Chemistry"))
             // Insert afternoon slot before morning slot to assert start-time ordering.
-            slotRepository.setSlots(
+            slotRepository.flow.value =
                 listOf(
-                    slot("tue-lab", "s2", weekday = 1, startHour = 14, endHour = 15, endMin = 40, weight = 2),
-                    slot("tue-math", "s1", weekday = 1, startHour = 9, endHour = 9, endMin = 50, weight = 1),
-                    slot("wed-chem", "s3", weekday = 2, startHour = 10, endHour = 10, endMin = 50, weight = 1),
-                ),
-            )
+                    testSlot("tue-lab", "s2", weekday = 1, LocalTime.of(14, 0), LocalTime.of(15, 40), weight = 2),
+                    testSlot("tue-math", "s1", weekday = 1, LocalTime.of(9, 0), LocalTime.of(9, 50), weight = 1),
+                    testSlot("wed-chem", "s3", weekday = 2, LocalTime.of(10, 0), LocalTime.of(10, 50), weight = 1),
+                )
 
-            val viewModel = TodayViewModel(mutableClock, semesterRepository, subjectRepository, slotRepository)
+            val viewModel = createTodayViewModel()
             val collectJob =
                 backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect() }
             advanceUntilIdle()
@@ -85,11 +96,12 @@ class TodayAndTimetableViewModelTest {
             assertEquals(listOf("Maths", "Physics Lab"), state.classes.map { it.subjectName })
             assertEquals("9:00 AM \u2013 9:50 AM", state.classes[0].formattedTimeRange)
             assertEquals(1, state.classes[0].weight)
+            assertEquals(TodayClassStatus.UPCOMING, state.classes[0].statusKind)
             assertEquals("2:00 PM \u2013 3:40 PM", state.classes[1].formattedTimeRange)
             assertEquals(2, state.classes[1].weight)
 
             // Advance clock to Wednesday IST (weekday = 2).
-            mutableClock.instant = Instant.parse("2026-12-08T19:00:00Z")
+            mutableClock.currentInstant = Instant.parse("2026-12-08T19:00:00Z")
             viewModel.refreshToday()
             advanceUntilIdle()
 
@@ -102,15 +114,161 @@ class TodayAndTimetableViewModelTest {
         }
 
     @Test
-    fun timetableViewModel_opensOnIstWeekday_togglesFullWeek_andSoftDeletes() =
+    fun todayViewModel_materializesEndedClasses_updatesConfirmationAndPendingBadge_andUndoRestoresAwaiting() =
         runTest(testDispatcher) {
-            subjectRepository.setSubjects(listOf(subject("s1", "Maths"), subject("s2", "Physics")))
-            slotRepository.setSlots(
-                listOf(
-                    slot("tue-1", "s1", weekday = 1, startHour = 11, endHour = 11, endMin = 50, weight = 1),
-                    slot("tue-2", "s2", weekday = 1, startHour = 9, endHour = 10, endMin = 40, weight = 2),
+            seedTuesdayEndedAndUpcomingSlots()
+            val viewModel = createTodayViewModel()
+            val collectJob =
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect() }
+
+            viewModel.events.test {
+                advanceUntilIdle()
+
+                val before = viewModel.uiState.value
+                assertEquals(1, before.pendingCount)
+                val mathsBefore = before.classes.first { it.subjectId == "s1" }
+                val physicsBefore = before.classes.first { it.subjectId == "s2" }
+                assertEquals(TodayClassStatus.AWAITING_ANSWER, mathsBefore.statusKind)
+                assertTrue(mathsBefore.isLate)
+                assertEquals(TodayClassStatus.UPCOMING, physicsBefore.statusKind)
+                assertNull(physicsBefore.checkInId)
+
+                viewModel.onAnswerCheckIn(mathsBefore.checkInId!!, Answer.ATTENDED)
+                advanceUntilIdle()
+                assertEquals(TodayEvent.ShowUndoSnackbar, awaitItem())
+
+                val mathsAfter =
+                    viewModel.uiState.value.classes
+                        .first { it.subjectId == "s1" }
+                assertEquals(0, viewModel.uiState.value.pendingCount)
+                assertEquals(TodayClassStatus.ANSWERED, mathsAfter.statusKind)
+                assertEquals(AttendanceCount(4, 5), mathsAfter.subjectCount)
+                assertEquals(80.0, mathsAfter.subjectPercent!!, 0.001)
+                assertEquals(TargetStatus.OnTrack(0), mathsAfter.subjectTargetStatus)
+
+                viewModel.onUndoLastAnswer()
+                advanceUntilIdle()
+
+                val mathsUndone =
+                    viewModel.uiState.value.classes
+                        .first { it.subjectId == "s1" }
+                assertEquals(1, viewModel.uiState.value.pendingCount)
+                assertEquals(TodayClassStatus.AWAITING_ANSWER, mathsUndone.statusKind)
+                assertNull(mathsUndone.answer)
+                assertEquals(AttendanceCount(3, 4), mathsUndone.subjectCount)
+                cancelAndIgnoreRemainingEvents()
+            }
+            collectJob.cancel()
+        }
+
+    private fun seedTuesdayEndedAndUpcomingSlots() {
+        val tuesday = LocalDate.of(2026, 12, 8)
+        val createdEarlier = tuesday.atTime(7, 0).atZone(AppTime.ZONE_ID).toInstant()
+        mutableClock.currentInstant = tuesday.atTime(10, 15).atZone(AppTime.ZONE_ID).toInstant()
+        checkInRepository.clockNow = mutableClock.currentInstant
+
+        subjectRepository.flow.value =
+            listOf(
+                testSubject("s1", "Maths", openingAttended = 3, openingTotal = 4),
+                testSubject("s2", "Physics"),
+            )
+        slotRepository.flow.value =
+            listOf(
+                testSlot(
+                    id = "tue-1",
+                    subjectId = "s1",
+                    weekday = 1,
+                    start = LocalTime.of(9, 0),
+                    end = LocalTime.of(9, 50),
+                    weight = 1,
+                    createdAt = createdEarlier,
+                ),
+                testSlot(
+                    id = "tue-2",
+                    subjectId = "s2",
+                    weekday = 1,
+                    start = LocalTime.of(11, 0),
+                    end = LocalTime.of(11, 50),
+                    weight = 1,
+                    createdAt = createdEarlier,
                 ),
             )
+    }
+
+    @Test
+    fun todayViewModel_cancelledAndHolidayConfirmation_keepCountAndEmitRejection() =
+        runTest(testDispatcher) {
+            val tuesday = LocalDate.of(2026, 12, 8)
+            val createdEarlier =
+                tuesday
+                    .atTime(7, 0)
+                    .atZone(AppTime.ZONE_ID)
+                    .toInstant()
+            mutableClock.currentInstant =
+                tuesday
+                    .atTime(10, 0)
+                    .atZone(AppTime.ZONE_ID)
+                    .toInstant()
+
+            subjectRepository.flow.value = listOf(testSubject("s1", "Maths"))
+            slotRepository.flow.value =
+                listOf(
+                    testSlot(
+                        id = "tue-1",
+                        subjectId = "s1",
+                        weekday = 1,
+                        start = LocalTime.of(9, 0),
+                        end = LocalTime.of(9, 50),
+                        weight = 1,
+                        createdAt = createdEarlier,
+                    ),
+                )
+
+            val viewModel = createTodayViewModel()
+            val collectJob =
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect() }
+
+            viewModel.events.test {
+                advanceUntilIdle()
+                val item =
+                    viewModel.uiState.value.classes
+                        .single()
+                assertFalse(item.isLate) // exactly 10 minutes after 9:50 is not late
+
+                viewModel.onAnswerCheckIn(item.checkInId!!, Answer.CANCELLED)
+                advanceUntilIdle()
+                assertEquals(TodayEvent.ShowUndoSnackbar, awaitItem())
+
+                val answered =
+                    viewModel.uiState.value.classes
+                        .single()
+                assertEquals(TodayClassStatus.ANSWERED, answered.statusKind)
+                assertEquals(Answer.CANCELLED, answered.answer)
+                assertEquals(AttendanceCount.ZERO, answered.subjectCount)
+                assertNull(answered.subjectPercent)
+                assertEquals(TargetStatus.NoData, answered.subjectTargetStatus)
+
+                // If holiday is later added, another attempt rejects cleanly.
+                holidayRepository.addHoliday(tuesday)
+                viewModel.onUndoLastAnswer()
+                advanceUntilIdle()
+                viewModel.onAnswerCheckIn(checkInId = requireNotNull(item.checkInId), answer = Answer.ATTENDED)
+                advanceUntilIdle()
+                assertEquals(TodayEvent.ShowHolidayRejected, awaitItem())
+                cancelAndIgnoreRemainingEvents()
+            }
+            collectJob.cancel()
+        }
+
+    @Test
+    fun timetableViewModel_opensOnIstWeekday_togglesFullWeek_andSoftDeletes() =
+        runTest(testDispatcher) {
+            subjectRepository.flow.value = listOf(testSubject("s1", "Maths"), testSubject("s2", "Physics"))
+            slotRepository.flow.value =
+                listOf(
+                    testSlot("tue-1", "s1", weekday = 1, LocalTime.of(11, 0), LocalTime.of(11, 50), weight = 1),
+                    testSlot("tue-2", "s2", weekday = 1, LocalTime.of(9, 0), LocalTime.of(10, 40), weight = 2),
+                )
 
             val viewModel = TimetableViewModel(mutableClock, semesterRepository, subjectRepository, slotRepository)
             val collectJob =
@@ -143,143 +301,39 @@ class TodayAndTimetableViewModelTest {
             collectJob.cancel()
         }
 
-    private fun subject(
-        id: String,
-        name: String,
-    ): SubjectWithBalance =
-        SubjectWithBalance(
-            subject =
-                Subject(
-                    id = id,
-                    semesterId = "sem-1",
-                    name = name,
-                    nameKey = name.lowercase(),
-                    archivedAt = null,
-                    updatedAt = Instant.EPOCH,
+    private fun createTodayViewModel(): TodayViewModel =
+        TodayViewModel(
+            clock = mutableClock,
+            semesterRepository = semesterRepository,
+            subjectRepository = subjectRepository,
+            slotRepository = slotRepository,
+            checkInRepository = checkInRepository,
+            holidayRepository = holidayRepository,
+            settingsRepository = settingsRepository,
+            ensureCheckIns =
+                EnsureCheckIns(
+                    clock = mutableClock,
+                    settingsRepository = settingsRepository,
+                    semesterRepository = semesterRepository,
+                    subjectRepository = subjectRepository,
+                    slotRepository = slotRepository,
+                    holidayRepository = holidayRepository,
+                    checkInRepository = checkInRepository,
                 ),
-            openingBalance = OpeningBalance(id, 0, 0),
+            answerCheckIn =
+                AnswerCheckIn(
+                    clock = mutableClock,
+                    checkInRepository = checkInRepository,
+                    holidayRepository = holidayRepository,
+                ),
+            undoLastAnswer =
+                UndoLastAnswer(
+                    clock = mutableClock,
+                    checkInRepository = checkInRepository,
+                ),
+            observePendingCheckIns =
+                ObservePendingCheckIns(
+                    checkInRepository = checkInRepository,
+                ),
         )
-
-    private fun slot(
-        id: String,
-        subjectId: String,
-        weekday: Int,
-        startHour: Int,
-        endHour: Int,
-        endMin: Int,
-        weight: Int,
-    ): ClassSlot =
-        ClassSlot(
-            id = id,
-            subjectId = subjectId,
-            weekday = weekday,
-            timeRange = TimeRange(LocalTime.of(startHour, 0), LocalTime.of(endHour, endMin)),
-            weight = weight,
-            updatedAt = Instant.EPOCH,
-        )
-
-    private class MutableClock(
-        var instant: Instant,
-        private val zoneId: ZoneId = ZoneOffset.UTC,
-    ) : Clock() {
-        override fun getZone(): ZoneId = zoneId
-
-        override fun withZone(zone: ZoneId): Clock = MutableClock(instant, zone)
-
-        override fun instant(): Instant = instant
-    }
-
-    private class FakeSemesterRepository : SemesterRepository {
-        private val semester =
-            Semester(
-                id = "sem-1",
-                name = "Semester 1",
-                startedOn = LocalDate.of(2026, 8, 1),
-                endedOn = null,
-                isCurrent = true,
-                updatedAt = Instant.EPOCH,
-            )
-
-        override fun observeCurrentSemester(): Flow<Semester?> = MutableStateFlow(semester)
-
-        override fun observeActiveSemesters(): Flow<List<Semester>> = MutableStateFlow(listOf(semester))
-
-        override suspend fun getOrCreateCurrentSemester(): Semester = semester
-
-        override suspend fun startNewSemester(
-            name: String,
-            startedOn: LocalDate,
-        ): Semester = semester
-
-        override suspend fun archiveSemester(semesterId: String) = Unit
-    }
-
-    private class FakeSubjectRepository : SubjectRepository {
-        private val flow = MutableStateFlow<List<SubjectWithBalance>>(emptyList())
-
-        fun setSubjects(items: List<SubjectWithBalance>) {
-            flow.value = items
-        }
-
-        override fun observeActiveSubjects(semesterId: String): Flow<List<SubjectWithBalance>> = flow
-
-        override fun observeSubject(subjectId: String): Flow<SubjectWithBalance?> =
-            flow.map { list -> list.firstOrNull { it.subject.id == subjectId } }
-
-        override suspend fun createSubject(
-            semesterId: String,
-            rawName: String,
-            openingAttended: Int,
-            openingTotal: Int,
-        ): SubjectWithBalance = error("Not used")
-
-        override suspend fun renameSubject(
-            subjectId: String,
-            rawName: String,
-        ): Subject = error("Not used")
-
-        override suspend fun upsertOpeningBalance(
-            subjectId: String,
-            attendedPeriods: Int,
-            totalPeriods: Int,
-        ): OpeningBalance = error("Not used")
-
-        override suspend fun archiveSubject(subjectId: String) = Unit
-    }
-
-    private class FakeSlotRepository : SlotRepository {
-        private val flow = MutableStateFlow<List<ClassSlot>>(emptyList())
-        val archivedIds = mutableListOf<String>()
-
-        fun setSlots(items: List<ClassSlot>) {
-            flow.value = items
-        }
-
-        override fun observeActiveSlots(): Flow<List<ClassSlot>> = flow
-
-        override fun observeSlotsForWeekday(weekday: Int): Flow<List<ClassSlot>> =
-            flow.map { list -> list.filter { it.weekday == weekday } }
-
-        override suspend fun getSlotsForWeekday(weekday: Int): List<ClassSlot> =
-            flow.value.filter { it.weekday == weekday }
-
-        override suspend fun createSlot(
-            subjectId: String,
-            weekday: Int,
-            timeRange: TimeRange,
-            weight: Int,
-        ): ClassSlot = error("Not used")
-
-        override suspend fun updateSlot(
-            slotId: String,
-            weekday: Int,
-            timeRange: TimeRange,
-            weight: Int,
-        ): ClassSlot = error("Not used")
-
-        override suspend fun archiveSlot(slotId: String) {
-            archivedIds.add(slotId)
-            flow.value = flow.value.filterNot { it.id == slotId }
-        }
-    }
 }

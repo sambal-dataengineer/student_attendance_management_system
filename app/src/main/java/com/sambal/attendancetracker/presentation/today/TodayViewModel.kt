@@ -2,29 +2,76 @@ package com.sambal.attendancetracker.presentation.today
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.sambal.attendancetracker.domain.model.Answer
+import com.sambal.attendancetracker.domain.model.AppSettings
+import com.sambal.attendancetracker.domain.model.AttendanceCount
+import com.sambal.attendancetracker.domain.model.CheckIn
+import com.sambal.attendancetracker.domain.model.ClassSlot
+import com.sambal.attendancetracker.domain.model.SubjectWithBalance
+import com.sambal.attendancetracker.domain.repository.CheckInRepository
+import com.sambal.attendancetracker.domain.repository.HolidayRepository
 import com.sambal.attendancetracker.domain.repository.SemesterRepository
+import com.sambal.attendancetracker.domain.repository.SettingsRepository
 import com.sambal.attendancetracker.domain.repository.SlotRepository
 import com.sambal.attendancetracker.domain.repository.SubjectRepository
 import com.sambal.attendancetracker.domain.schedule.AppTime
-import com.sambal.attendancetracker.domain.schedule.currentAppWeekday
-import com.sambal.attendancetracker.presentation.components.SlotDisplayItem
-import com.sambal.attendancetracker.presentation.components.toDisplayItems
+import com.sambal.attendancetracker.domain.schedule.appWeekday
+import com.sambal.attendancetracker.domain.usecase.AnswerCheckIn
+import com.sambal.attendancetracker.domain.usecase.AnswerCheckInResult
+import com.sambal.attendancetracker.domain.usecase.EnsureCheckIns
+import com.sambal.attendancetracker.domain.usecase.ObservePendingCheckIns
+import com.sambal.attendancetracker.domain.usecase.UndoLastAnswer
+import com.sambal.attendancetracker.domain.usecase.UndoResult
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import java.time.Clock
+import java.time.Instant
+import java.time.LocalDate
 import javax.inject.Inject
 
 data class TodayUiState(
     val isLoaded: Boolean = false,
     val weekday: Int = AppTime.MONDAY,
-    val classes: List<SlotDisplayItem> = emptyList(),
+    val isHolidayToday: Boolean = false,
+    val pendingCount: Int = 0,
+    val classes: List<TodayClassItem> = emptyList(),
+)
+
+sealed interface TodayEvent {
+    data object ShowUndoSnackbar : TodayEvent
+
+    data class ShowAlreadyAnswered(
+        val existingAnswer: Answer,
+    ) : TodayEvent
+
+    data object ShowHolidayRejected : TodayEvent
+
+    data object ShowNothingToUndo : TodayEvent
+}
+
+private data class SemesterDataSnapshot(
+    val subjects: List<SubjectWithBalance> = emptyList(),
+    val countsBySubject: Map<String, AttendanceCount> = emptyMap(),
+)
+
+private data class DateInputsSnapshot(
+    val date: LocalDate,
+    val now: Instant,
+    val slots: List<ClassSlot>,
+    val checkIns: List<CheckIn>,
+    val pendingCount: Int,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -34,44 +81,133 @@ class TodayViewModel
     constructor(
         private val clock: Clock,
         semesterRepository: SemesterRepository,
-        private val subjectRepository: SubjectRepository,
-        private val slotRepository: SlotRepository,
+        subjectRepository: SubjectRepository,
+        slotRepository: SlotRepository,
+        checkInRepository: CheckInRepository,
+        holidayRepository: HolidayRepository,
+        settingsRepository: SettingsRepository,
+        private val ensureCheckIns: EnsureCheckIns,
+        private val answerCheckIn: AnswerCheckIn,
+        private val undoLastAnswer: UndoLastAnswer,
+        observePendingCheckIns: ObservePendingCheckIns,
     ) : ViewModel() {
-        private val weekdayFlow = MutableStateFlow(clock.currentAppWeekday())
+        private val nowFlow = MutableStateFlow(clock.instant())
+        private val eventsChannel = Channel<TodayEvent>(Channel.BUFFERED)
+        val events: Flow<TodayEvent> = eventsChannel.receiveAsFlow()
 
-        private val activeSubjectsFlow =
+        private val semesterSnapshotFlow: Flow<SemesterDataSnapshot> =
             semesterRepository.observeCurrentSemester().flatMapLatest { semester ->
                 if (semester == null) {
-                    flowOf(emptyList())
+                    flowOf(SemesterDataSnapshot())
                 } else {
-                    subjectRepository.observeActiveSubjects(semester.id)
+                    combine(
+                        subjectRepository.observeAllSubjects(semester.id),
+                        checkInRepository.observeSubjectCounts(semester.id),
+                    ) { subjects, counts ->
+                        SemesterDataSnapshot(subjects = subjects, countsBySubject = counts)
+                    }
                 }
             }
 
-        private val todaySlotsFlow =
-            weekdayFlow.flatMapLatest { weekday ->
-                slotRepository.observeSlotsForWeekday(weekday)
+        private val dateInputsFlow: Flow<DateInputsSnapshot> =
+            nowFlow.flatMapLatest { now ->
+                val date = now.atZone(AppTime.ZONE_ID).toLocalDate()
+                val weekday = date.appWeekday()
+                combine(
+                    slotRepository.observeSlotsForWeekday(weekday),
+                    checkInRepository.observeForDate(date),
+                    observePendingCheckIns(now),
+                ) { slots, checkIns, pending ->
+                    DateInputsSnapshot(
+                        date = date,
+                        now = now,
+                        slots = slots,
+                        checkIns = checkIns,
+                        pendingCount = pending.size,
+                    )
+                }
+            }
+
+        private val holidayDatesFlow: Flow<Set<LocalDate>> =
+            holidayRepository.observeAll().map { holidays ->
+                holidays.map { it.holidayDate }.toSet()
             }
 
         val uiState: StateFlow<TodayUiState> =
             combine(
-                weekdayFlow,
-                activeSubjectsFlow,
-                todaySlotsFlow,
-            ) { weekday, subjects, slots ->
+                dateInputsFlow,
+                semesterSnapshotFlow,
+                settingsRepository.observeSettings(),
+                holidayDatesFlow,
+            ) { dateInputs, semesterSnapshot, settings: AppSettings, holidayDates ->
+                val items =
+                    buildTodayClassItems(
+                        todayDate = dateInputs.date,
+                        now = dateInputs.now,
+                        slots = dateInputs.slots,
+                        checkIns = dateInputs.checkIns,
+                        allSubjects = semesterSnapshot.subjects,
+                        countsBySubject = semesterSnapshot.countsBySubject,
+                        settings = settings,
+                    )
                 TodayUiState(
                     isLoaded = true,
-                    weekday = weekday,
-                    classes = slots.toDisplayItems(subjects),
+                    weekday = dateInputs.date.appWeekday(),
+                    isHolidayToday = dateInputs.date in holidayDates,
+                    pendingCount = dateInputs.pendingCount,
+                    classes = items,
                 )
             }.stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
-                initialValue = TodayUiState(weekday = weekdayFlow.value),
+                initialValue =
+                    TodayUiState(
+                        weekday =
+                            nowFlow.value
+                                .atZone(AppTime.ZONE_ID)
+                                .toLocalDate()
+                                .appWeekday(),
+                    ),
             )
 
+        init {
+            refreshToday()
+        }
+
         fun refreshToday() {
-            weekdayFlow.value = clock.currentAppWeekday()
+            val now = clock.instant()
+            nowFlow.value = now
+            viewModelScope.launch {
+                ensureCheckIns(now)
+            }
+        }
+
+        fun onAnswerCheckIn(
+            checkInId: String,
+            answer: Answer,
+        ) {
+            viewModelScope.launch {
+                when (val result = answerCheckIn(checkInId = checkInId, answer = answer, now = clock.instant())) {
+                    is AnswerCheckInResult.Recorded -> eventsChannel.send(TodayEvent.ShowUndoSnackbar)
+                    is AnswerCheckInResult.AlreadyDifferent ->
+                        eventsChannel.send(TodayEvent.ShowAlreadyAnswered(result.existingAnswer))
+                    is AnswerCheckInResult.RejectedHoliday ->
+                        eventsChannel.send(TodayEvent.ShowHolidayRejected)
+                    is AnswerCheckInResult.AlreadySame,
+                    AnswerCheckInResult.NotFound,
+                    is AnswerCheckInResult.InvalidAnswer,
+                    -> Unit
+                }
+            }
+        }
+
+        fun onUndoLastAnswer() {
+            viewModelScope.launch {
+                when (undoLastAnswer(clock.instant())) {
+                    is UndoResult.Undone -> Unit
+                    is UndoResult.NothingToUndo -> eventsChannel.send(TodayEvent.ShowNothingToUndo)
+                }
+            }
         }
 
         private companion object {

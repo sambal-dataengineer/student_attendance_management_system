@@ -24,6 +24,8 @@ import androidx.navigation.navArgument
 import androidx.navigation.navigation
 import com.sambal.attendancetracker.domain.model.OnboardingStep
 import com.sambal.attendancetracker.domain.schedule.AppTime
+import com.sambal.attendancetracker.presentation.checkin.HistoryRoute
+import com.sambal.attendancetracker.presentation.checkin.PendingRoute
 import com.sambal.attendancetracker.presentation.main.MainShellScreen
 import com.sambal.attendancetracker.presentation.onboarding.BasicsDoneScreen
 import com.sambal.attendancetracker.presentation.onboarding.OnboardingAllSetScreen
@@ -38,6 +40,7 @@ import com.sambal.attendancetracker.presentation.onboarding.PeriodLengthScreen
 import com.sambal.attendancetracker.presentation.onboarding.TargetPercentScreen
 import com.sambal.attendancetracker.presentation.onboarding.WelcomeScreen
 import com.sambal.attendancetracker.presentation.settings.SettingsRoute
+import com.sambal.attendancetracker.presentation.stats.StatsRoute
 import com.sambal.attendancetracker.presentation.timetable.AddEditClassRoute
 import com.sambal.attendancetracker.presentation.timetable.AddEditClassViewModel
 import com.sambal.attendancetracker.presentation.timetable.TimetableRoute
@@ -53,14 +56,29 @@ fun AttendanceAppRoot(
         NavHostController,
         NavBackStackEntry,
     ) -> OnboardingTimetableViewModel = ::sharedOnboardingTimetableViewModel,
-    todayTabContent: @Composable () -> Unit = { TodayRoute() },
+    todayTabContent: @Composable (
+        onOpenPending: () -> Unit,
+        onOpenHistory: () -> Unit,
+    ) -> Unit = { openPending, openHistory ->
+        TodayRoute(
+            onOpenPending = openPending,
+            onOpenHistory = openHistory,
+        )
+    },
     timetableTabContent: @Composable (
         onAddClass: (Int) -> Unit,
         onEditClass: (Int, String, String) -> Unit,
     ) -> Unit = { add, edit ->
         TimetableRoute(onAddClass = add, onEditClass = edit)
     },
+    statsTabContent: @Composable () -> Unit = { StatsRoute() },
     settingsTabContent: @Composable () -> Unit = { SettingsRoute() },
+    pendingScreenContent: @Composable (() -> Unit) -> Unit = { onBack ->
+        PendingRoute(onNavigateBack = onBack)
+    },
+    historyScreenContent: @Composable (() -> Unit) -> Unit = { onBack ->
+        HistoryRoute(onNavigateBack = onBack)
+    },
     addEditClassContent: @Composable (NavBackStackEntry, () -> Unit) -> Unit = { _, onBack ->
         AddEditClassRoute(onNavigateBack = onBack)
     },
@@ -86,7 +104,10 @@ fun AttendanceAppRoot(
                 onboardingTimetableViewModelProvider = onboardingTimetableViewModelProvider,
                 todayTabContent = todayTabContent,
                 timetableTabContent = timetableTabContent,
+                statsTabContent = statsTabContent,
                 settingsTabContent = settingsTabContent,
+                pendingScreenContent = pendingScreenContent,
+                historyScreenContent = historyScreenContent,
                 addEditClassContent = addEditClassContent,
                 modifier = modifier,
             )
@@ -104,14 +125,29 @@ fun AttendanceNavHost(
         NavHostController,
         NavBackStackEntry,
     ) -> OnboardingTimetableViewModel = ::sharedOnboardingTimetableViewModel,
-    todayTabContent: @Composable () -> Unit = { TodayRoute() },
+    todayTabContent: @Composable (
+        onOpenPending: () -> Unit,
+        onOpenHistory: () -> Unit,
+    ) -> Unit = { openPending, openHistory ->
+        TodayRoute(
+            onOpenPending = openPending,
+            onOpenHistory = openHistory,
+        )
+    },
     timetableTabContent: @Composable (
         onAddClass: (Int) -> Unit,
         onEditClass: (Int, String, String) -> Unit,
     ) -> Unit = { add, edit ->
         TimetableRoute(onAddClass = add, onEditClass = edit)
     },
+    statsTabContent: @Composable () -> Unit = { StatsRoute() },
     settingsTabContent: @Composable () -> Unit = { SettingsRoute() },
+    pendingScreenContent: @Composable (() -> Unit) -> Unit = { onBack ->
+        PendingRoute(onNavigateBack = onBack)
+    },
+    historyScreenContent: @Composable (() -> Unit) -> Unit = { onBack ->
+        HistoryRoute(onNavigateBack = onBack)
+    },
     addEditClassContent: @Composable (NavBackStackEntry, () -> Unit) -> Unit = { _, onBack ->
         AddEditClassRoute(onNavigateBack = onBack)
     },
@@ -296,10 +332,33 @@ fun AttendanceNavHost(
                         ),
                     )
                 },
+                onOpenPending = {
+                    navController.navigate(AppRoutes.CHECKIN_PENDING) {
+                        launchSingleTop = true
+                    }
+                },
+                onOpenHistory = {
+                    navController.navigate(AppRoutes.CHECKIN_HISTORY) {
+                        launchSingleTop = true
+                    }
+                },
                 todayTabContent = todayTabContent,
                 timetableTabContent = timetableTabContent,
+                statsTabContent = statsTabContent,
                 settingsTabContent = settingsTabContent,
             )
+        }
+
+        composable(AppRoutes.CHECKIN_PENDING) {
+            pendingScreenContent {
+                navController.popBackStack()
+            }
+        }
+
+        composable(AppRoutes.CHECKIN_HISTORY) {
+            historyScreenContent {
+                navController.popBackStack()
+            }
         }
 
         composable(

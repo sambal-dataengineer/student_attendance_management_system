@@ -70,6 +70,25 @@ interface CheckInDao {
     )
     fun observeSubjectCount(subjectId: String): Flow<SubjectAttendanceRaw?>
 
+    @Query(
+        """
+        SELECT * FROM check_ins
+        WHERE answer IS NOT NULL
+        ORDER BY answeredAt DESC, updatedAt DESC, rowid DESC
+        """,
+    )
+    fun observeAnswered(): Flow<List<CheckInEntity>>
+
+    @Query(
+        """
+        SELECT * FROM check_ins
+        WHERE answer IS NOT NULL AND answeredAt >= :minAnsweredAtMillis
+        ORDER BY answeredAt DESC, updatedAt DESC, rowid DESC
+        LIMIT 1
+        """,
+    )
+    suspend fun getMostRecentlyAnswered(minAnsweredAtMillis: Long): CheckInEntity?
+
     @Query("SELECT * FROM check_ins WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): CheckInEntity?
 

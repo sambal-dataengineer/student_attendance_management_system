@@ -126,6 +126,10 @@
     <!-- Today & Timetable -->
     <string name="today_empty_title">No classes today 🎉</string>
     <string name="today_empty_body">Enjoy your free day, or add classes in Timetable anytime.</string>
+    <string name="today_action_pending">Pending</string>
+    <string name="today_action_history">History</string>
+    <string name="today_pending_badge_cd">%1$d pending check-ins</string>
+    <string name="today_holiday_banner">🎉 Today is marked as a holiday.</string>
     <string name="timetable_full_week_toggle">Full week</string>
     <string name="timetable_add_class_cd">Add class</string>
     <string name="timetable_day_empty">No classes on %1$s</string>
@@ -138,9 +142,81 @@
     <string name="slot_delete_body">Future classes for this slot will stop. Past attendance records won\'t be changed.</string>
     <string name="slot_delete_confirm">Delete</string>
 
-    <!-- Placeholder Stats -->
-    <string name="stats_empty_title">No attendance data yet</string>
+    <!-- Check-ins, Pending & History -->
+    <string name="checkin_status_attended_cd">Attended</string>
+    <string name="checkin_status_partial_cd">Attended 1 of 2</string>
+    <string name="checkin_status_absent_cd">Absent</string>
+    <string name="checkin_status_bunked_cd">Bunked</string>
+    <string name="checkin_status_cancelled_cd">Cancelled</string>
+    <string name="checkin_status_holiday_cd">Holiday</string>
+    <string name="checkin_status_upcoming_cd">Upcoming or in progress</string>
+    <string name="checkin_status_awaiting_cd">Ended and awaiting answer</string>
+    <string name="checkin_prompt_regular">📚 %1$s just ended (%2$s). Did you attend?</string>
+    <string name="checkin_prompt_weight_two">🧪 %1$s just ended (%2$s, counts as 2 periods). Did you attend?</string>
+    <string name="checkin_prompt_late">⏰ Late check-in: %1$s ended at %2$s. Did you attend?</string>
+    <string name="answer_button_attended">✅ Attended</string>
+    <string name="answer_button_partial">◐ Attended 1 of 2</string>
+    <string name="answer_button_absent">❌ Absent</string>
+    <string name="answer_button_bunked">🏖 Bunked</string>
+    <string name="answer_button_cancelled">🚫 Cancelled</string>
+    <string name="confirmation_recorded_attended">✅ Recorded: %1$s attended.</string>
+    <string name="confirmation_recorded_partial">◐ Recorded: %1$s attended 1 of 2.</string>
+    <string name="confirmation_recorded_absent">❌ Recorded: %1$s absent.</string>
+    <string name="confirmation_recorded_bunked">🏖 Recorded: %1$s bunked.</string>
+    <string name="confirmation_cancelled">🚫 Cancelled: it won\'t count.</string>
+    <string name="confirmation_holiday">🎉 Holiday: it won\'t count.</string>
+    <string name="confirmation_stats_now">Now %1$d%% (%2$d/%3$d periods).</string>
+    <string name="confirmation_stats_no_data">No data yet.</string>
+    <string name="confirmation_can_skip">You can skip %1$d more.</string>
+    <string name="confirmation_need_attend">You need to attend %1$d more to reach %2$d%%.</string>
+    <string name="action_undo_label">↩ Undo</string>
+    <string name="action_undo_last_answer">↩ Undo last answer</string>
+    <string name="undo_nothing_left">Nothing to undo</string>
+    <string name="undo_reverted_feedback">Undid %1$s (%2$s).</string>
+    <string name="checkin_rejected_holiday">That day is marked as a holiday, so there\'s nothing to record.</string>
+    <string name="checkin_already_answered">That check-in was already answered as %1$s. Use Undo to change it.</string>
+    <string name="pending_title">Pending</string>
+    <string name="pending_empty_title">All caught up 🎉</string>
+    <string name="pending_empty_body">No unanswered check-ins from the last 7 days.</string>
+    <string name="pending_date_time">%1$s · %2$s</string>
+    <string name="history_title">History</string>
+    <string name="history_empty_title">No check-ins answered yet</string>
+    <string name="history_empty_body">Your past attendance answers will appear here.</string>
+    <string name="history_change_answer_title">Change answer</string>
+    <string name="history_change_answer_subtitle">%1$s · %2$s (%3$s)</string>
+    <string name="history_answer_updated">Updated %1$s to %2$s.</string>
+    <string name="history_answer_attended">✅ Attended</string>
+    <string name="history_answer_partial">◐ Attended 1 of 2</string>
+    <string name="history_answer_absent">❌ Absent</string>
+    <string name="history_answer_bunked">🏖 Bunked</string>
+    <string name="history_answer_cancelled">🚫 Cancelled</string>
+    <string name="history_answer_holiday">🎉 Holiday</string>
+
+    <!-- Stats -->
+    <string name="stats_empty_title">No attendance yet</string>
     <string name="stats_empty_body">Your percentages and skip or need counts will appear here once you answer check-ins.</string>
+    <string name="stats_overall_title">Overall</string>
+    <string name="stats_target_label">Target %1$d%%</string>
+    <string name="stats_periods_ratio">%1$d/%2$d periods</string>
+    <string name="stats_percent_value">%1$d%%</string>
+    <string name="stats_no_data_yet">No data yet</string>
+    <string name="stats_status_on_track_prefix">🟢 On track</string>
+    <string name="stats_status_behind_prefix">🔴 Below target</string>
+    <string name="stats_can_skip">You can skip %1$d more</string>
+    <string name="stats_attend_more">Attend %1$d more</string>
+    <string name="stats_two_period_classes"> (about %1$d two-period classes)</string>
+    <string name="stats_bunk_count">🏖 Bunked: %1$d</string>
+    <string name="stats_what_if_title">What-if calculator</string>
+    <string name="stats_what_if_skip">Skip</string>
+    <string name="stats_what_if_attend">Attend</string>
+    <string name="stats_what_if_classes_count">%1$d classes</string>
+    <string name="stats_what_if_decrease_cd">Decrease classes</string>
+    <string name="stats_what_if_increase_cd">Increase classes</string>
+    <string name="stats_what_if_weight_one">1 period</string>
+    <string name="stats_what_if_weight_two">2 periods</string>
+    <string name="stats_what_if_result">Result: %1$d%% (%2$d/%3$d periods)</string>
+    <string name="stats_what_if_result_no_data">Result: No data yet (%1$d/%2$d periods)</string>
+    <string name="stats_what_if_tap_hint">Tap for what-if calculator</string>
 
     <!-- Settings -->
     <string name="settings_title">Settings</string>

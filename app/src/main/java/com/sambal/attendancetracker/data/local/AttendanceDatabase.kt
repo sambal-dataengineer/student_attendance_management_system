@@ -2,6 +2,8 @@ package com.sambal.attendancetracker.data.local
 
 import androidx.room.Database
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.sambal.attendancetracker.data.local.dao.AttendanceEventDao
 import com.sambal.attendancetracker.data.local.dao.CheckInDao
 import com.sambal.attendancetracker.data.local.dao.HolidayDao
@@ -41,7 +43,7 @@ import com.sambal.attendancetracker.data.local.entity.SubjectEntity
         HolidayEntity::class,
         NotificationLogEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class AttendanceDatabase : RoomDatabase() {
@@ -63,5 +65,16 @@ abstract class AttendanceDatabase : RoomDatabase() {
 
     companion object {
         const val DATABASE_NAME = "attendance.db"
+
+        /**
+         * Adds `createdAt` to `class_slots` (E11) and backfills existing rows from `updatedAt`.
+         */
+        val MIGRATION_1_2: Migration =
+            object : Migration(1, 2) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE class_slots ADD COLUMN createdAt INTEGER NOT NULL DEFAULT 0")
+                    db.execSQL("UPDATE class_slots SET createdAt = updatedAt")
+                }
+            }
     }
 }

@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -21,12 +22,20 @@ import com.sambal.attendancetracker.BuildConfig
 import com.sambal.attendancetracker.R
 import com.sambal.attendancetracker.data.local.AttendanceDatabase
 import com.sambal.attendancetracker.data.local.OnboardingPreferencesStore
+import com.sambal.attendancetracker.data.repository.CheckInRepositoryImpl
+import com.sambal.attendancetracker.data.repository.HolidayRepositoryImpl
 import com.sambal.attendancetracker.data.repository.SemesterRepositoryImpl
 import com.sambal.attendancetracker.data.repository.SettingsRepositoryImpl
 import com.sambal.attendancetracker.data.repository.SlotRepositoryImpl
 import com.sambal.attendancetracker.data.repository.SubjectRepositoryImpl
 import com.sambal.attendancetracker.domain.model.AppSettings
 import com.sambal.attendancetracker.domain.model.OnboardingStep
+import com.sambal.attendancetracker.domain.usecase.AnswerCheckIn
+import com.sambal.attendancetracker.domain.usecase.CalculateWhatIf
+import com.sambal.attendancetracker.domain.usecase.EnsureCheckIns
+import com.sambal.attendancetracker.domain.usecase.ObservePendingCheckIns
+import com.sambal.attendancetracker.domain.usecase.ObserveStats
+import com.sambal.attendancetracker.domain.usecase.UndoLastAnswer
 import com.sambal.attendancetracker.presentation.components.TEST_TAG_CUSTOM_PERIOD_INPUT
 import com.sambal.attendancetracker.presentation.navigation.AppRootViewModel
 import com.sambal.attendancetracker.presentation.navigation.AttendanceAppRoot
@@ -34,6 +43,8 @@ import com.sambal.attendancetracker.presentation.onboarding.OnboardingTimetableV
 import com.sambal.attendancetracker.presentation.onboarding.OnboardingViewModel
 import com.sambal.attendancetracker.presentation.settings.SettingsRoute
 import com.sambal.attendancetracker.presentation.settings.SettingsViewModel
+import com.sambal.attendancetracker.presentation.stats.StatsRoute
+import com.sambal.attendancetracker.presentation.stats.StatsViewModel
 import com.sambal.attendancetracker.presentation.theme.AttendanceTrackerTheme
 import com.sambal.attendancetracker.presentation.timetable.TimetableRoute
 import com.sambal.attendancetracker.presentation.timetable.TimetableViewModel
@@ -134,41 +145,54 @@ class OnboardingAndSettingsUiTest {
     fun onboardingFlow_completesAndShowsFourTabsAndSavedSettings() {
         launchAppRoot()
 
-        composeRule.onNodeWithText(context.getString(R.string.onboarding_continue)).performClick()
+        waitForText(context.getString(R.string.onboarding_continue)).performClick()
 
-        composeRule.onNodeWithText(context.getString(R.string.period_chip_other)).performClick()
+        waitForText(context.getString(R.string.period_chip_other)).performClick()
         composeRule.onNodeWithTag(TEST_TAG_CUSTOM_PERIOD_INPUT).performTextInput("40")
         composeRule.onNodeWithText(context.getString(R.string.onboarding_next)).performClick()
 
         val increaseDesc = context.getString(R.string.target_increase_cd)
+        waitForContentDescription(increaseDesc)
         repeat(5) {
             composeRule.onNodeWithContentDescription(increaseDesc).performClick()
         }
         composeRule.onNodeWithText(context.getString(R.string.target_percent_value, 80)).assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.onboarding_next)).performClick()
 
-        composeRule.onNodeWithText(context.getString(R.string.onboarding_done_body)).assertIsDisplayed()
+        waitForText(context.getString(R.string.onboarding_done_body)).assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.onboarding_done_button)).performClick()
 
-        composeRule
-            .onNodeWithText(context.getString(R.string.onboarding_rest_of_week_no_classes))
-            .performClick()
-        composeRule.onNodeWithText(context.getString(R.string.onboarding_looks_good)).performClick()
-        composeRule.onNodeWithText(context.getString(R.string.onboarding_all_set_button)).performClick()
+        waitForText(context.getString(R.string.onboarding_rest_of_week_no_classes)).performClick()
+        waitForText(context.getString(R.string.onboarding_looks_good)).performClick()
+        waitForText(context.getString(R.string.onboarding_all_set_button)).performClick()
 
+        waitForText(context.getString(R.string.today_empty_title)).assertIsDisplayed()
         composeRule.onNode(hasText(context.getString(R.string.tab_today)) and isSelectable()).assertIsDisplayed()
         composeRule.onNode(hasText(context.getString(R.string.tab_timetable)) and isSelectable()).assertIsDisplayed()
         composeRule.onNode(hasText(context.getString(R.string.tab_stats)) and isSelectable()).assertIsDisplayed()
         composeRule.onNode(hasText(context.getString(R.string.tab_settings)) and isSelectable()).assertIsDisplayed()
-        composeRule.onNodeWithText(context.getString(R.string.today_empty_title)).assertIsDisplayed()
 
         composeRule.onNode(hasText(context.getString(R.string.tab_settings)) and isSelectable()).performClick()
 
-        composeRule.onNodeWithText("40").assertIsDisplayed()
+        waitForText("40").assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.target_percent_value, 80)).assertIsDisplayed()
         composeRule
             .onNodeWithText(context.getString(R.string.settings_app_version, BuildConfig.VERSION_NAME))
             .assertIsDisplayed()
+    }
+
+    private fun waitForText(text: String) =
+        composeRule
+            .also { rule ->
+                rule.waitUntil(5_000) {
+                    rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+                }
+            }.onNodeWithText(text)
+
+    private fun waitForContentDescription(cd: String) {
+        composeRule.waitUntil(5_000) {
+            runCatching { composeRule.onNodeWithContentDescription(cd).fetchSemanticsNode() }.isSuccess
+        }
     }
 
     @Test
@@ -201,12 +225,35 @@ class OnboardingAndSettingsUiTest {
                 subjectRepository = subjectRepository,
                 slotRepository = slotRepository,
             )
+        val checkInRepository =
+            CheckInRepositoryImpl(
+                database = database,
+                checkInDao = database.checkInDao(),
+                attendanceEventDao = database.attendanceEventDao(),
+            )
+        val holidayRepository = HolidayRepositoryImpl(database, database.holidayDao())
         val todayViewModel =
             TodayViewModel(
                 clock = fixedClock,
                 semesterRepository = semesterRepository,
                 subjectRepository = subjectRepository,
                 slotRepository = slotRepository,
+                checkInRepository = checkInRepository,
+                holidayRepository = holidayRepository,
+                settingsRepository = settingsRepository,
+                ensureCheckIns =
+                    EnsureCheckIns(
+                        clock = fixedClock,
+                        settingsRepository = settingsRepository,
+                        semesterRepository = semesterRepository,
+                        subjectRepository = subjectRepository,
+                        slotRepository = slotRepository,
+                        holidayRepository = holidayRepository,
+                        checkInRepository = checkInRepository,
+                    ),
+                answerCheckIn = AnswerCheckIn(fixedClock, checkInRepository, holidayRepository),
+                undoLastAnswer = UndoLastAnswer(fixedClock, checkInRepository),
+                observePendingCheckIns = ObservePendingCheckIns(checkInRepository),
             )
         val timetableViewModel =
             TimetableViewModel(
@@ -214,6 +261,18 @@ class OnboardingAndSettingsUiTest {
                 semesterRepository = semesterRepository,
                 subjectRepository = subjectRepository,
                 slotRepository = slotRepository,
+            )
+        val statsViewModel =
+            StatsViewModel(
+                observeStats =
+                    ObserveStats(
+                        settingsRepository = settingsRepository,
+                        semesterRepository = semesterRepository,
+                        subjectRepository = subjectRepository,
+                        slotRepository = slotRepository,
+                        checkInRepository = checkInRepository,
+                    ),
+                calculateWhatIf = CalculateWhatIf(),
             )
         val settingsViewModel = SettingsViewModel(settingsRepository)
 
@@ -223,7 +282,13 @@ class OnboardingAndSettingsUiTest {
                     rootViewModel = rootViewModel,
                     onboardingViewModelProvider = { _, _ -> onboardingViewModel },
                     onboardingTimetableViewModelProvider = { _, _ -> timetableSetupViewModel },
-                    todayTabContent = { TodayRoute(viewModel = todayViewModel) },
+                    todayTabContent = { openPending, openHistory ->
+                        TodayRoute(
+                            onOpenPending = openPending,
+                            onOpenHistory = openHistory,
+                            viewModel = todayViewModel,
+                        )
+                    },
                     timetableTabContent = { add, edit ->
                         TimetableRoute(
                             onAddClass = add,
@@ -231,6 +296,7 @@ class OnboardingAndSettingsUiTest {
                             viewModel = timetableViewModel,
                         )
                     },
+                    statsTabContent = { StatsRoute(viewModel = statsViewModel) },
                     settingsTabContent = { SettingsRoute(viewModel = settingsViewModel) },
                 )
             }

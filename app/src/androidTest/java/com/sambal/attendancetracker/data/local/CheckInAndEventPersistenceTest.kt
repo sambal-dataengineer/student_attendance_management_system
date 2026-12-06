@@ -9,7 +9,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.sambal.attendancetracker.data.local.dao.AttendanceEventDao
 import com.sambal.attendancetracker.data.repository.AttendanceEventRepositoryImpl
 import com.sambal.attendancetracker.data.repository.CheckInRepositoryImpl
+import com.sambal.attendancetracker.data.repository.HolidayRepositoryImpl
 import com.sambal.attendancetracker.data.repository.SemesterRepositoryImpl
+import com.sambal.attendancetracker.data.repository.SettingsRepositoryImpl
 import com.sambal.attendancetracker.data.repository.SlotRepositoryImpl
 import com.sambal.attendancetracker.data.repository.SubjectRepositoryImpl
 import com.sambal.attendancetracker.domain.attendance.AttendanceMath
@@ -18,9 +20,18 @@ import com.sambal.attendancetracker.domain.model.AttendanceCount
 import com.sambal.attendancetracker.domain.model.CheckIn
 import com.sambal.attendancetracker.domain.model.CheckInStatus
 import com.sambal.attendancetracker.domain.model.EventType
+import com.sambal.attendancetracker.domain.model.SetupState
 import com.sambal.attendancetracker.domain.model.TargetStatus
 import com.sambal.attendancetracker.domain.repository.AttendanceEventRepository
+import com.sambal.attendancetracker.domain.schedule.AppTime
 import com.sambal.attendancetracker.domain.schedule.TimeRange
+import com.sambal.attendancetracker.domain.usecase.AnswerCheckIn
+import com.sambal.attendancetracker.domain.usecase.AnswerCheckInResult
+import com.sambal.attendancetracker.domain.usecase.ChangeAnswer
+import com.sambal.attendancetracker.domain.usecase.EnsureCheckIns
+import com.sambal.attendancetracker.domain.usecase.ObservePendingCheckIns
+import com.sambal.attendancetracker.domain.usecase.UndoLastAnswer
+import com.sambal.attendancetracker.domain.usecase.UndoResult
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -33,19 +44,23 @@ import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneOffset
 import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
 class CheckInAndEventPersistenceTest {
     private lateinit var database: AttendanceDatabase
+    private lateinit var settingsRepo: SettingsRepositoryImpl
     private lateinit var semesterRepo: SemesterRepositoryImpl
     private lateinit var subjectRepo: SubjectRepositoryImpl
     private lateinit var slotRepo: SlotRepositoryImpl
     private lateinit var checkInRepo: CheckInRepositoryImpl
     private lateinit var eventRepo: AttendanceEventRepositoryImpl
+    private lateinit var holidayRepo: HolidayRepositoryImpl
 
     @Before
     fun setUp() {
@@ -55,6 +70,7 @@ class CheckInAndEventPersistenceTest {
                 .inMemoryDatabaseBuilder(context, AttendanceDatabase::class.java)
                 .allowMainThreadQueries()
                 .build()
+        settingsRepo = SettingsRepositoryImpl(database, database.settingsDao())
         semesterRepo = SemesterRepositoryImpl(database, database.semesterDao())
         subjectRepo =
             SubjectRepositoryImpl(
@@ -66,6 +82,7 @@ class CheckInAndEventPersistenceTest {
         slotRepo = SlotRepositoryImpl(database, database.slotDao(), database.subjectDao())
         checkInRepo = CheckInRepositoryImpl(database, database.checkInDao(), database.attendanceEventDao())
         eventRepo = AttendanceEventRepositoryImpl(database.attendanceEventDao())
+        holidayRepo = HolidayRepositoryImpl(database, database.holidayDao())
     }
 
     @After
@@ -356,4 +373,165 @@ class CheckInAndEventPersistenceTest {
         checkInRepo.insertIdempotently(checkIn)
         checkInRepo.answerCheckIn(checkIn.id, answer)
     }
+
+    @Test
+    fun e21RoundTrip_answerChangeUndo_restoresOriginalAAndTAndAppendsImmutableEvents() =
+        runTest {
+            val semester = semesterRepo.getOrCreateCurrentSemester()
+            val subject = subjectRepo.createSubject(semester.id, "Lab", 18, 22).subject
+            val checkIn =
+                CheckIn(
+                    id = UUID.randomUUID().toString(),
+                    subjectId = subject.id,
+                    slotId = null,
+                    localDate = LocalDate.of(2026, 12, 7),
+                    timeRange = TimeRange(LocalTime.of(14, 0), LocalTime.of(15, 40)),
+                    weight = 2,
+                    dueAt = Instant.parse("2026-12-07T10:10:00Z"),
+                    status = CheckInStatus.NOTIFIED,
+                    updatedAt = Instant.parse("2026-12-07T10:10:00Z"),
+                )
+            assertTrue(checkInRepo.insertIdempotently(checkIn))
+
+            val initialCount = checkInRepo.observeSubjectCount(subject.id).first()!!
+            assertEquals(AttendanceCount(18, 22), initialCount)
+
+            val clock = Clock.fixed(Instant.parse("2026-12-07T10:15:00Z"), ZoneOffset.UTC)
+            val answerUseCase = AnswerCheckIn(clock, checkInRepo, holidayRepo)
+            val changeUseCase = ChangeAnswer(clock, checkInRepo, holidayRepo)
+            val undoUseCase = UndoLastAnswer(clock, checkInRepo)
+
+            assertTrue(answerUseCase(checkIn.id, Answer.PARTIAL) is AnswerCheckInResult.Recorded)
+            assertEquals(AttendanceCount(19, 24), checkInRepo.observeSubjectCount(subject.id).first())
+
+            changeUseCase(checkIn.id, Answer.ATTENDED)
+            assertEquals(AttendanceCount(20, 24), checkInRepo.observeSubjectCount(subject.id).first())
+
+            assertTrue(undoUseCase() is UndoResult.Undone)
+            assertEquals(initialCount, checkInRepo.observeSubjectCount(subject.id).first())
+            val reverted = checkInRepo.getById(checkIn.id)!!
+            assertNull(reverted.answer)
+            assertEquals(0, reverted.attendedPeriods)
+            assertNull(reverted.answeredAt)
+
+            val events = eventRepo.getForCheckIn(checkIn.id)
+            assertEquals(
+                listOf(EventType.UNDONE, EventType.CHANGED, EventType.ANSWERED),
+                events.map { it.eventType },
+            )
+        }
+
+    @Test
+    fun e10_twoQuickIdenticalAnswers_produceSingleEvent_andDifferentAnswerIsRejected() =
+        runTest {
+            val semester = semesterRepo.getOrCreateCurrentSemester()
+            val subject = subjectRepo.createSubject(semester.id, "Maths").subject
+            val checkIn =
+                CheckIn(
+                    id = UUID.randomUUID().toString(),
+                    subjectId = subject.id,
+                    slotId = null,
+                    localDate = LocalDate.of(2026, 12, 7),
+                    timeRange = TimeRange(LocalTime.of(9, 0), LocalTime.of(9, 50)),
+                    weight = 1,
+                    dueAt = Instant.parse("2026-12-07T04:20:00Z"),
+                    status = CheckInStatus.NOTIFIED,
+                    updatedAt = Instant.parse("2026-12-07T04:20:00Z"),
+                )
+            assertTrue(checkInRepo.insertIdempotently(checkIn))
+
+            val clock = Clock.fixed(Instant.parse("2026-12-07T04:25:00Z"), ZoneOffset.UTC)
+            val answerUseCase = AnswerCheckIn(clock, checkInRepo, holidayRepo)
+
+            assertTrue(answerUseCase(checkIn.id, Answer.ATTENDED) is AnswerCheckInResult.Recorded)
+            assertTrue(answerUseCase(checkIn.id, Answer.ATTENDED) is AnswerCheckInResult.AlreadySame)
+
+            val staleDifferent = answerUseCase(checkIn.id, Answer.ABSENT)
+            assertTrue(staleDifferent is AnswerCheckInResult.AlreadyDifferent)
+            assertEquals(1, eventRepo.getForCheckIn(checkIn.id).size)
+        }
+
+    @Test
+    fun e1_checkInOlderThanSevenDays_isNotPendingAndChangesNoCounts() =
+        runTest {
+            val semester = semesterRepo.getOrCreateCurrentSemester()
+            val subject = subjectRepo.createSubject(semester.id, "OS").subject
+            val now = Instant.parse("2026-12-10T06:00:00Z")
+            val oldCheckIn =
+                CheckIn(
+                    id = UUID.randomUUID().toString(),
+                    subjectId = subject.id,
+                    slotId = null,
+                    localDate = LocalDate.of(2026, 12, 1),
+                    timeRange = TimeRange(LocalTime.of(9, 0), LocalTime.of(9, 50)),
+                    weight = 1,
+                    dueAt = now.minusSeconds(8L * 86_400L),
+                    status = CheckInStatus.MISSED,
+                    updatedAt = now.minusSeconds(8L * 86_400L),
+                )
+            assertTrue(checkInRepo.insertIdempotently(oldCheckIn))
+
+            val pending = ObservePendingCheckIns(checkInRepo)(now).first()
+            assertTrue(pending.none { it.id == oldCheckIn.id })
+            assertEquals(AttendanceCount.ZERO, checkInRepo.observeSubjectCount(subject.id).first())
+        }
+
+    @Test
+    fun e11AndHoliday_againstRealDatabase() =
+        runTest {
+            settingsRepo.updateSetupProgress(SetupState.ACTIVE, 0)
+            val semester = semesterRepo.getOrCreateCurrentSemester()
+            val subject = subjectRepo.createSubject(semester.id, "Physics").subject
+
+            val monday = LocalDate.of(2026, 12, 7)
+            val tenAmIst = monday.atTime(10, 0).atZone(AppTime.ZONE_ID).toInstant()
+            val elevenAmIst = monday.atTime(11, 0).atZone(AppTime.ZONE_ID).toInstant()
+
+            // E11: slot created at 10:00 AM for 9:00-9:50 AM class must NOT be materialized at 11:00 AM.
+            val retroactiveSlotRepo =
+                SlotRepositoryImpl(
+                    database = database,
+                    slotDao = database.slotDao(),
+                    subjectDao = database.subjectDao(),
+                    clock = Clock.fixed(tenAmIst, ZoneOffset.UTC),
+                )
+            retroactiveSlotRepo.createSlot(
+                subjectId = subject.id,
+                weekday = AppTime.MONDAY,
+                timeRange = TimeRange(LocalTime.of(9, 0), LocalTime.of(9, 50)),
+                weight = 1,
+            )
+
+            val ensureUseCase =
+                EnsureCheckIns(
+                    clock = Clock.fixed(elevenAmIst, ZoneOffset.UTC),
+                    settingsRepository = settingsRepo,
+                    semesterRepository = semesterRepo,
+                    subjectRepository = subjectRepo,
+                    slotRepository = retroactiveSlotRepo,
+                    holidayRepository = holidayRepo,
+                    checkInRepository = checkInRepo,
+                )
+            assertEquals(0, ensureUseCase(elevenAmIst))
+
+            // Holiday: earlier slot on a holiday date is skipped.
+            val sevenAmIst = monday.atTime(7, 0).atZone(AppTime.ZONE_ID).toInstant()
+            val earlierSlotRepo =
+                SlotRepositoryImpl(
+                    database = database,
+                    slotDao = database.slotDao(),
+                    subjectDao = database.subjectDao(),
+                    clock = Clock.fixed(sevenAmIst, ZoneOffset.UTC),
+                )
+            earlierSlotRepo.createSlot(
+                subjectId = subject.id,
+                weekday = AppTime.MONDAY,
+                timeRange = TimeRange(LocalTime.of(10, 0), LocalTime.of(10, 50)),
+                weight = 1,
+            )
+            holidayRepo.addHoliday(monday)
+
+            assertEquals(0, ensureUseCase(elevenAmIst))
+            assertTrue(checkInRepo.observeForDate(monday).first().isEmpty())
+        }
 }

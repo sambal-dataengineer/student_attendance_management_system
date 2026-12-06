@@ -30,6 +30,9 @@ import com.sambal.attendancetracker.presentation.navigation.AppRoutes
 import com.sambal.attendancetracker.presentation.settings.SettingsRoute
 import com.sambal.attendancetracker.presentation.settings.SettingsScreen
 import com.sambal.attendancetracker.presentation.settings.SettingsUiState
+import com.sambal.attendancetracker.presentation.stats.StatsRoute
+import com.sambal.attendancetracker.presentation.stats.StatsScreen
+import com.sambal.attendancetracker.presentation.stats.StatsUiState
 import com.sambal.attendancetracker.presentation.theme.AttendanceTrackerTheme
 import com.sambal.attendancetracker.presentation.timetable.TimetableRoute
 import com.sambal.attendancetracker.presentation.timetable.TimetableScreen
@@ -72,7 +75,17 @@ fun MainShellScreen(
     modifier: Modifier = Modifier,
     onAddClass: (weekday: Int) -> Unit = {},
     onEditClass: (weekday: Int, slotId: String, focus: String) -> Unit = { _, _, _ -> },
-    todayTabContent: @Composable () -> Unit = { TodayRoute() },
+    onOpenPending: () -> Unit = {},
+    onOpenHistory: () -> Unit = {},
+    todayTabContent: @Composable (
+        onOpenPending: () -> Unit,
+        onOpenHistory: () -> Unit,
+    ) -> Unit = { openPending, openHistory ->
+        TodayRoute(
+            onOpenPending = openPending,
+            onOpenHistory = openHistory,
+        )
+    },
     timetableTabContent: @Composable (
         onAddClass: (Int) -> Unit,
         onEditClass: (Int, String, String) -> Unit,
@@ -82,6 +95,7 @@ fun MainShellScreen(
             onEditClass = edit,
         )
     },
+    statsTabContent: @Composable () -> Unit = { StatsRoute() },
     settingsTabContent: @Composable () -> Unit = { SettingsRoute() },
 ) {
     val tabNavController = rememberNavController()
@@ -130,17 +144,13 @@ fun MainShellScreen(
                     .consumeWindowInsets(innerPadding),
         ) {
             composable(AppRoutes.TAB_TODAY) {
-                todayTabContent()
+                todayTabContent(onOpenPending, onOpenHistory)
             }
             composable(AppRoutes.TAB_TIMETABLE) {
                 timetableTabContent(onAddClass, onEditClass)
             }
             composable(AppRoutes.TAB_STATS) {
-                PlaceholderTabScreen(
-                    tabTitle = stringResource(R.string.tab_stats),
-                    emptyTitle = stringResource(R.string.stats_empty_title),
-                    emptyBody = stringResource(R.string.stats_empty_body),
-                )
+                statsTabContent()
             }
             composable(AppRoutes.TAB_SETTINGS) {
                 settingsTabContent()
@@ -156,8 +166,14 @@ private fun MainShellScreenPreview() {
     AttendanceTrackerTheme {
         Surface {
             MainShellScreen(
-                todayTabContent = {
-                    TodayScreen(state = TodayUiState(isLoaded = true))
+                todayTabContent = { _, _ ->
+                    TodayScreen(
+                        state = TodayUiState(isLoaded = true),
+                        snackbarHostState = androidx.compose.material3.SnackbarHostState(),
+                        onOpenPending = {},
+                        onOpenHistory = {},
+                        onAnswerCheckIn = { _, _ -> },
+                    )
                 },
                 timetableTabContent = { _, _ ->
                     TimetableScreen(
@@ -172,6 +188,15 @@ private fun MainShellScreenPreview() {
                         onRequestDelete = {},
                         onDismissDeleteDialog = {},
                         onConfirmDelete = {},
+                    )
+                },
+                statsTabContent = {
+                    StatsScreen(
+                        state = StatsUiState(isLoaded = true),
+                        onToggleSubject = {},
+                        onSetWhatIfAction = { _, _ -> },
+                        onChangeWhatIfClasses = { _, _ -> },
+                        onSetWhatIfWeight = { _, _ -> },
                     )
                 },
                 settingsTabContent = {

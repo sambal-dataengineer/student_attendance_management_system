@@ -17,6 +17,7 @@ import com.sambal.attendancetracker.domain.schedule.TimeRange
 import com.sambal.attendancetracker.domain.schedule.findOverlap
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import java.time.Clock
 import java.util.UUID
 import javax.inject.Inject
 
@@ -33,7 +34,19 @@ class SlotRepositoryImpl
         private val database: AttendanceDatabase,
         private val slotDao: SlotDao,
         private val subjectDao: SubjectDao,
+        private val clock: Clock,
     ) : SlotRepository {
+        constructor(
+            database: AttendanceDatabase,
+            slotDao: SlotDao,
+            subjectDao: SubjectDao,
+        ) : this(
+            database = database,
+            slotDao = slotDao,
+            subjectDao = subjectDao,
+            clock = Clock.systemUTC(),
+        )
+
         override fun observeActiveSlots(): Flow<List<ClassSlot>> =
             slotDao.observeActive().map { entities -> entities.map { it.toDomain() } }
 
@@ -61,7 +74,7 @@ class SlotRepositoryImpl
                 assertSlotLimits(weekday = weekday, excludeSlotId = null, checkTotalCap = true)
                 assertNoOverlap(weekday = weekday, candidate = timeRange, ignoreId = null)
 
-                val now = System.currentTimeMillis()
+                val now = clock.millis()
                 val entity =
                     ClassSlotEntity(
                         id = UUID.randomUUID().toString(),
@@ -71,6 +84,7 @@ class SlotRepositoryImpl
                         endTime = timeRange.end.toMinutesOfDay(),
                         weight = weight,
                         archivedAt = null,
+                        createdAt = now,
                         updatedAt = now,
                         version = 1,
                     )
@@ -97,7 +111,7 @@ class SlotRepositoryImpl
                 assertSlotLimits(weekday = weekday, excludeSlotId = slotId, checkTotalCap = false)
                 assertNoOverlap(weekday = weekday, candidate = timeRange, ignoreId = slotId)
 
-                val now = System.currentTimeMillis()
+                val now = clock.millis()
                 val updated =
                     existing.copy(
                         weekday = weekday,
@@ -118,7 +132,7 @@ class SlotRepositoryImpl
                     slotDao.getById(slotId)
                         ?: throw NoSuchElementException("Slot not found: $slotId")
                 if (existing.archivedAt == null) {
-                    val now = System.currentTimeMillis()
+                    val now = clock.millis()
                     slotDao.update(
                         existing.copy(
                             archivedAt = now,

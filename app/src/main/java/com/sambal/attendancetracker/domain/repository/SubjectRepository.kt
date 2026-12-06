@@ -9,6 +9,9 @@ interface SubjectRepository {
     /** Observes active subjects in [semesterId] paired with any opening balances. */
     fun observeActiveSubjects(semesterId: String): Flow<List<SubjectWithBalance>>
 
+    /** Observes all subjects (including archived) in [semesterId] for historical display labels. */
+    fun observeAllSubjects(semesterId: String): Flow<List<SubjectWithBalance>> = observeActiveSubjects(semesterId)
+
     /** Observes one subject and its opening balance by [subjectId]. */
     fun observeSubject(subjectId: String): Flow<SubjectWithBalance?>
 

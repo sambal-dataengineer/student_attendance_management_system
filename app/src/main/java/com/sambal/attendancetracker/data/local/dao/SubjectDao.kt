@@ -30,6 +30,10 @@ interface SubjectDao {
     fun observeActiveWithBalance(semesterId: String): Flow<List<SubjectWithBalanceRow>>
 
     @Transaction
+    @Query("SELECT * FROM subjects WHERE semesterId = :semesterId ORDER BY nameKey ASC")
+    fun observeAllWithBalance(semesterId: String): Flow<List<SubjectWithBalanceRow>>
+
+    @Transaction
     @Query("SELECT * FROM subjects WHERE id = :subjectId LIMIT 1")
     fun observeWithBalance(subjectId: String): Flow<SubjectWithBalanceRow?>
 

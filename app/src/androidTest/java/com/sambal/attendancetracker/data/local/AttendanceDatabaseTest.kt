@@ -2,8 +2,12 @@ package com.sambal.attendancetracker.data.local
 
 import android.content.Context
 import androidx.room.Room
+import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.sambal.attendancetracker.data.repository.AttendanceEventRepositoryImpl
 import com.sambal.attendancetracker.data.repository.CheckInRepositoryImpl
 import com.sambal.attendancetracker.data.repository.HolidayRepositoryImpl
@@ -24,6 +28,7 @@ import com.sambal.attendancetracker.domain.model.SubjectLimitExceededException
 import com.sambal.attendancetracker.domain.schedule.TimeRange
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -34,9 +39,11 @@ import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneOffset
 import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
@@ -433,6 +440,138 @@ class AttendanceDatabaseTest {
             assertEquals(SetupState.IN_PROGRESS, restoredSettings.setupState)
             assertEquals(0, restoredSettings.setupNextWeekday)
         }
+
+    @Test
+    fun migration1To2_preservesClassSlotsAndBackfillsCreatedAt_andUpdateLeavesCreatedAtUnchanged() =
+        runTest {
+            val dbName = "migration_test_${UUID.randomUUID()}.db"
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            try {
+                val originalUpdatedAt = 1_765_000_000_000L
+                val v1Helper = createV1OpenHelperFromExportedSchema(context, dbName)
+                v1Helper.writableDatabase.use { v1Db ->
+                    v1Db.execSQL(
+                        """
+                        INSERT INTO semesters (id, name, startedOn, endedOn, isCurrent, updatedAt, version, archivedAt)
+                        VALUES ('sem-1', 'Semester 1', '2026-08-01', NULL, 1, $originalUpdatedAt, 1, NULL)
+                        """.trimIndent(),
+                    )
+                    v1Db.execSQL(
+                        """
+                        INSERT INTO subjects (id, semesterId, name, nameKey, archivedAt, updatedAt, version)
+                        VALUES ('sub-1', 'sem-1', 'Maths', 'maths', NULL, $originalUpdatedAt, 1)
+                        """.trimIndent(),
+                    )
+                    v1Db.execSQL(
+                        """
+                        INSERT INTO class_slots (id, subjectId, weekday, startTime, endTime, weight, archivedAt, updatedAt, version)
+                        VALUES ('slot-1', 'sub-1', 0, 540, 590, 2, NULL, $originalUpdatedAt, 1)
+                        """.trimIndent(),
+                    )
+                }
+                v1Helper.close()
+
+                // Opening Room at v2 with MIGRATION_1_2 executes MIGRATION_1_2 and Room's generated v2 schema validation.
+                val roomDb =
+                    Room
+                        .databaseBuilder(context, AttendanceDatabase::class.java, dbName)
+                        .addMigrations(AttendanceDatabase.MIGRATION_1_2)
+                        .allowMainThreadQueries()
+                        .build()
+                try {
+                    roomDb.openHelper.writableDatabase
+                        .query(
+                            "SELECT weekday, startTime, endTime, weight, createdAt, updatedAt " +
+                                "FROM class_slots WHERE id = 'slot-1'",
+                        ).use { cursor ->
+                            assertTrue(cursor.moveToFirst())
+                            assertEquals(0, cursor.getInt(0))
+                            assertEquals(540, cursor.getInt(1))
+                            assertEquals(590, cursor.getInt(2))
+                            assertEquals(2, cursor.getInt(3))
+                            assertEquals(originalUpdatedAt, cursor.getLong(4))
+                            assertEquals(originalUpdatedAt, cursor.getLong(5))
+                        }
+
+                    val laterClock = Clock.fixed(Instant.ofEpochMilli(originalUpdatedAt + 60_000L), ZoneOffset.UTC)
+                    val migratedSlotRepo =
+                        SlotRepositoryImpl(
+                            database = roomDb,
+                            slotDao = roomDb.slotDao(),
+                            subjectDao = roomDb.subjectDao(),
+                            clock = laterClock,
+                        )
+                    val edited =
+                        migratedSlotRepo.updateSlot(
+                            slotId = "slot-1",
+                            weekday = 0,
+                            timeRange = TimeRange(LocalTime.of(9, 10), LocalTime.of(10, 0)),
+                            weight = 1,
+                        )
+                    assertEquals(Instant.ofEpochMilli(originalUpdatedAt), edited.createdAt)
+                    assertEquals(Instant.ofEpochMilli(originalUpdatedAt + 60_000L), edited.updatedAt)
+                } finally {
+                    roomDb.close()
+                }
+            } finally {
+                context.deleteDatabase(dbName)
+            }
+        }
+
+    private fun createV1OpenHelperFromExportedSchema(
+        context: Context,
+        dbName: String,
+    ): SupportSQLiteOpenHelper {
+        val schemaPath = "${AttendanceDatabase::class.java.canonicalName}/1.json"
+        val schemaJson =
+            InstrumentationRegistry
+                .getInstrumentation()
+                .context
+                .assets
+                .open(schemaPath)
+                .bufferedReader()
+                .use { it.readText() }
+        val databaseJson = JSONObject(schemaJson).getJSONObject("database")
+        val callback =
+            object : SupportSQLiteOpenHelper.Callback(databaseJson.getInt("version")) {
+                override fun onCreate(db: SupportSQLiteDatabase) {
+                    val entities = databaseJson.getJSONArray("entities")
+                    for (i in 0 until entities.length()) {
+                        val entity = entities.getJSONObject(i)
+                        val tableName = entity.getString("tableName")
+                        db.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", tableName))
+                        val indices = entity.optJSONArray("indices")
+                        if (indices != null) {
+                            for (j in 0 until indices.length()) {
+                                val index = indices.getJSONObject(j)
+                                db.execSQL(index.getString("createSql").replace("\${TABLE_NAME}", tableName))
+                            }
+                        }
+                    }
+                    val setupQueries = databaseJson.optJSONArray("setupQueries")
+                    if (setupQueries != null) {
+                        for (i in 0 until setupQueries.length()) {
+                            db.execSQL(setupQueries.getString(i))
+                        }
+                    }
+                }
+
+                override fun onUpgrade(
+                    db: SupportSQLiteDatabase,
+                    oldVersion: Int,
+                    newVersion: Int,
+                ) {
+                    // Fresh v1 creation only.
+                }
+            }
+        val config =
+            SupportSQLiteOpenHelper.Configuration
+                .builder(context)
+                .name(dbName)
+                .callback(callback)
+                .build()
+        return FrameworkSQLiteOpenHelperFactory().create(config)
+    }
 
     private suspend inline fun <reified T : Throwable> assertThrows(block: suspend () -> Unit): T {
         try {

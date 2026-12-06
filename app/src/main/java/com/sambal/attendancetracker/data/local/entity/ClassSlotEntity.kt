@@ -29,6 +29,7 @@ data class ClassSlotEntity(
     val endTime: Int,
     val weight: Int,
     val archivedAt: Long?,
+    val createdAt: Long,
     val updatedAt: Long,
     val version: Int,
 )

@@ -22,6 +22,12 @@ interface CheckInRepository {
     /** Observes aggregated AttendanceCount for a single [subjectId]. */
     fun observeSubjectCount(subjectId: String): Flow<AttendanceCount?>
 
+    /** Observes all answered check-ins ordered most recently answered first. */
+    fun observeAnswered(): Flow<List<CheckIn>>
+
+    /** Returns the most recently answered check-in with answeredAt >= [minAnsweredAt], if any. */
+    suspend fun getMostRecentlyAnswered(minAnsweredAt: Instant): CheckIn?
+
     /** Fetches a single check-in by [checkInId]. */
     suspend fun getById(checkInId: String): CheckIn?
 
