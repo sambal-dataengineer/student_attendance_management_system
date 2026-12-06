@@ -12,11 +12,13 @@ import com.sambal.attendancetracker.data.repository.CheckInRepositoryImpl
 import com.sambal.attendancetracker.data.repository.SemesterRepositoryImpl
 import com.sambal.attendancetracker.data.repository.SlotRepositoryImpl
 import com.sambal.attendancetracker.data.repository.SubjectRepositoryImpl
+import com.sambal.attendancetracker.domain.attendance.AttendanceMath
 import com.sambal.attendancetracker.domain.model.Answer
 import com.sambal.attendancetracker.domain.model.AttendanceCount
 import com.sambal.attendancetracker.domain.model.CheckIn
 import com.sambal.attendancetracker.domain.model.CheckInStatus
 import com.sambal.attendancetracker.domain.model.EventType
+import com.sambal.attendancetracker.domain.model.TargetStatus
 import com.sambal.attendancetracker.domain.repository.AttendanceEventRepository
 import com.sambal.attendancetracker.domain.schedule.TimeRange
 import kotlinx.coroutines.flow.first
@@ -289,4 +291,69 @@ class CheckInAndEventPersistenceTest {
             assertEquals(1, eventRepo.getForCheckIn(checkIn.id).size)
             assertEquals(AttendanceCount(attended = 4, total = 5), checkInRepo.observeSubjectCount(subject.id).first())
         }
+
+    @Test
+    fun subjectCountsQuery_openingBalance18Of22_andEmptySubject_matchDomainMath() =
+        runTest {
+            val semester = semesterRepo.getOrCreateCurrentSemester()
+            val maths = subjectRepo.createSubject(semester.id, "Maths 18/22", 18, 22).subject
+
+            insertAndAnswerCheckIn(maths.id, dayOffset = 0, weight = 1, answer = Answer.ATTENDED) // +1 / +1
+            insertAndAnswerCheckIn(maths.id, dayOffset = 1, weight = 2, answer = Answer.PARTIAL) // +1 / +2
+            insertAndAnswerCheckIn(maths.id, dayOffset = 2, weight = 1, answer = Answer.ABSENT) // +0 / +1
+            insertAndAnswerCheckIn(maths.id, dayOffset = 3, weight = 2, answer = Answer.BUNKED) // +0 / +2
+            insertAndAnswerCheckIn(maths.id, dayOffset = 4, weight = 1, answer = Answer.CANCELLED) // +0 / +0
+            insertAndAnswerCheckIn(maths.id, dayOffset = 5, weight = 1, answer = Answer.HOLIDAY) // +0 / +0
+
+            val count = checkInRepo.observeSubjectCount(maths.id).first()!!
+            // A = 18 + 1 + 1 = 20; T = 22 + 1 + 2 + 1 + 2 = 28 (cancelled and holiday add 0).
+            assertEquals(AttendanceCount(attended = 20, total = 28), count)
+
+            // Target 75%: 100*20 = 2000 < 75*28 = 2100 -> Behind.
+            // classesNeeded = ceil((0.75 * 28 - 20) / (1 - 0.75)) = ceil(1 / 0.25) = 4 (3T - 4A = 84 - 80 = 4).
+            assertEquals(
+                TargetStatus.Behind(classesNeeded = 4),
+                AttendanceMath.targetStatus(count = count, targetPercent = 75),
+            )
+
+            // Subject with no check-ins and no opening balance returns AttendanceCount.ZERO -> NoData.
+            val emptySubject = subjectRepo.createSubject(semester.id, "Empty Subject").subject
+            val emptyCount = checkInRepo.observeSubjectCount(emptySubject.id).first()!!
+            val countsMap = checkInRepo.observeSubjectCounts(semester.id).first()
+            assertEquals(AttendanceCount.ZERO, emptyCount)
+            assertEquals(AttendanceCount.ZERO, countsMap[emptySubject.id])
+            assertEquals(TargetStatus.NoData, AttendanceMath.targetStatus(count = emptyCount, targetPercent = 75))
+        }
+
+    private suspend fun insertAndAnswerCheckIn(
+        subjectId: String,
+        dayOffset: Long,
+        weight: Int,
+        answer: Answer,
+    ) {
+        val baseDate = LocalDate.of(2026, 12, 1)
+        val endHour = if (weight == 2) 10 else 9
+        val endMinute = if (weight == 2) 40 else 50
+        val slot =
+            slotRepo.createSlot(
+                subjectId = subjectId,
+                weekday = dayOffset.toInt() % 7,
+                timeRange = TimeRange(LocalTime.of(9, 0), LocalTime.of(endHour, endMinute)),
+                weight = weight,
+            )
+        val checkIn =
+            CheckIn(
+                id = UUID.randomUUID().toString(),
+                subjectId = subjectId,
+                slotId = slot.id,
+                localDate = baseDate.plusDays(dayOffset),
+                timeRange = slot.timeRange,
+                weight = weight,
+                dueAt = Instant.parse("2026-12-01T05:10:00Z").plusSeconds(dayOffset * 86_400),
+                status = CheckInStatus.NOTIFIED,
+                updatedAt = Instant.now(),
+            )
+        checkInRepo.insertIdempotently(checkIn)
+        checkInRepo.answerCheckIn(checkIn.id, answer)
+    }
 }

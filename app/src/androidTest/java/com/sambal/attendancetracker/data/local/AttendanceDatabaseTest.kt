@@ -368,6 +368,72 @@ class AttendanceDatabaseTest {
             assertNotNull(settingsRepo.getSettings())
         }
 
+    @Test
+    fun clearAllData_emptiesAllTables_andRestoresDefaultsOnNextUse() =
+        runTest {
+            settingsRepo.updatePreferences(periodMinutes = 60, targetPercent = 80)
+            settingsRepo.updateSetupProgress(setupState = SetupState.ACTIVE, setupNextWeekday = 3)
+            val semester = semesterRepo.startNewSemester(name = "Fall 2026", startedOn = LocalDate.of(2026, 8, 1))
+            val subject = subjectRepo.createSubject(semester.id, "Compilers", 6, 8).subject
+            val slot =
+                slotRepo.createSlot(
+                    subjectId = subject.id,
+                    weekday = 0,
+                    timeRange = TimeRange(LocalTime.of(9, 0), LocalTime.of(9, 50)),
+                    weight = 1,
+                )
+            val date = LocalDate.of(2026, 12, 8)
+            val checkIn =
+                CheckIn(
+                    id = UUID.randomUUID().toString(),
+                    subjectId = subject.id,
+                    slotId = slot.id,
+                    localDate = date,
+                    timeRange = slot.timeRange,
+                    weight = 1,
+                    dueAt = Instant.parse("2026-12-08T04:20:00Z"),
+                    status = CheckInStatus.NOTIFIED,
+                    updatedAt = Instant.now(),
+                )
+            assertTrue(checkInRepo.insertIdempotently(checkIn))
+            checkInRepo.answerCheckIn(checkIn.id, Answer.ATTENDED)
+            holidayRepo.addHoliday(date)
+            notificationLogRepo.insert(
+                NotificationLogEntry(
+                    id = UUID.randomUUID().toString(),
+                    checkInId = checkIn.id,
+                    scheduledFor = Instant.parse("2026-12-08T04:20:00Z"),
+                    deliveredAt = Instant.parse("2026-12-08T04:21:00Z"),
+                ),
+            )
+
+            settingsRepo.clearAllData()
+
+            val activeSemesters = database.semesterDao().observeActive().first()
+            val activeSubjects = database.subjectDao().observeActiveWithBalance(semester.id).first()
+            val activeSlots = database.slotDao().observeActive().first()
+            assertNull(database.settingsDao().get())
+            assertNull(database.semesterDao().getCurrent())
+            assertTrue(activeSemesters.isEmpty())
+            assertTrue(activeSubjects.isEmpty())
+            assertNull(database.subjectDao().getOpeningBalance(subject.id))
+            assertTrue(activeSlots.isEmpty())
+            assertNull(checkInRepo.getById(checkIn.id))
+            assertTrue(eventRepo.observeAll().first().isEmpty())
+            assertTrue(holidayRepo.observeAll().first().isEmpty())
+            assertTrue(notificationLogRepo.observeRecent(10).first().isEmpty())
+
+            val restoredSemester = semesterRepo.getOrCreateCurrentSemester()
+            assertEquals("Semester 1", restoredSemester.name)
+            assertTrue(restoredSemester.isCurrent)
+
+            val restoredSettings = settingsRepo.getSettings()
+            assertEquals(50, restoredSettings.periodMinutes)
+            assertEquals(75, restoredSettings.targetPercent)
+            assertEquals(SetupState.IN_PROGRESS, restoredSettings.setupState)
+            assertEquals(0, restoredSettings.setupNextWeekday)
+        }
+
     private suspend inline fun <reified T : Throwable> assertThrows(block: suspend () -> Unit): T {
         try {
             block()
