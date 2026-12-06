@@ -20,6 +20,7 @@ import org.junit.Test
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneOffset
 
 class DeleteAndSemesterUseCasesTest {
     private lateinit var clock: MutableClock
@@ -45,12 +46,17 @@ class DeleteAndSemesterUseCasesTest {
 
     @Test
     fun deleteConfirmationValidator_requiresExactCaseSensitiveWordAfterTrim() {
-        assertTrue(DeleteConfirmationValidator.isConfirmed("DELETE"))
-        assertTrue(DeleteConfirmationValidator.isConfirmed("  DELETE  "))
-        assertFalse(DeleteConfirmationValidator.isConfirmed("delete"))
-        assertFalse(DeleteConfirmationValidator.isConfirmed("Delete"))
-        assertFalse(DeleteConfirmationValidator.isConfirmed(""))
-        assertFalse(DeleteConfirmationValidator.isConfirmed("DELETE NOW"))
+        assertFalse("Empty string must not confirm", DeleteConfirmationValidator.isConfirmed(""))
+        assertFalse("Lowercase 'delete' must not confirm", DeleteConfirmationValidator.isConfirmed("delete"))
+        assertFalse("Mixed case 'Delete' must not confirm", DeleteConfirmationValidator.isConfirmed("Delete"))
+        assertTrue("Single-space trimmed ' DELETE ' must confirm", DeleteConfirmationValidator.isConfirmed(" DELETE "))
+        assertTrue("Exact 'DELETE' must confirm", DeleteConfirmationValidator.isConfirmed("DELETE"))
+        assertFalse("Extra character 'DELETE1' must not confirm", DeleteConfirmationValidator.isConfirmed("DELETE1"))
+        assertTrue(
+            "Multi-space trimmed '  DELETE  ' must confirm",
+            DeleteConfirmationValidator.isConfirmed("  DELETE  "),
+        )
+        assertFalse("Extra word 'DELETE NOW' must not confirm", DeleteConfirmationValidator.isConfirmed("DELETE NOW"))
     }
 
     @Test
@@ -146,6 +152,31 @@ class DeleteAndSemesterUseCasesTest {
                 ) as StartNewSemesterResult.Started
 
             assertTrue(subjectRepository.observeActiveSubjects(result.semester.id).first().isEmpty())
+        }
+
+    @Test
+    fun startNewSemester_withFixedClockAcrossUtcMidnight_usesAsiaKolkataDate() =
+        runTest {
+            // 2026-12-06T20:00:00Z is 2026-12-07 01:30 AM in Asia/Kolkata, while UTC is still Dec 6.
+            val istNextDayInstant = Instant.parse("2026-12-06T20:00:00Z")
+            val utcZonedClock = java.time.Clock.fixed(istNextDayInstant, ZoneOffset.UTC)
+            val useCase =
+                StartNewSemester(
+                    clock = utcZonedClock,
+                    semesterRepository = semesterRepository,
+                    notificationCanceller =
+                        object : CheckInNotificationCanceller {
+                            override fun cancelForCheckIn(checkInId: String) = Unit
+
+                            override fun cancelAll() = Unit
+                        },
+                    alarmScheduler = AlarmScheduler {},
+                )
+
+            val result = useCase(rawName = "Winter 2027", copyTimetable = false) as StartNewSemesterResult.Started
+
+            assertEquals(LocalDate.of(2026, 12, 7), result.semester.startedOn)
+            assertEquals(istNextDayInstant, result.semester.updatedAt)
         }
 
     private fun createStartNewSemester(): StartNewSemester =

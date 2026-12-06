@@ -26,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
@@ -47,6 +48,8 @@ private const val STEP_PERIOD = 2
 private const val STEP_TARGET = 3
 private const val STEP_DONE = 4
 private const val TOTAL_STEPS = 4
+
+const val TEST_TAG_WELCOME_CONTINUE = "onboarding_welcome_continue"
 
 @Composable
 fun WelcomeScreen(
@@ -89,7 +92,8 @@ fun WelcomeScreen(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .heightIn(min = BUTTON_MIN_HEIGHT),
+                        .heightIn(min = BUTTON_MIN_HEIGHT)
+                        .testTag(TEST_TAG_WELCOME_CONTINUE),
             ) {
                 Text(text = stringResource(R.string.onboarding_continue))
             }

@@ -14,8 +14,10 @@ import com.sambal.attendancetracker.domain.model.EventType
 import com.sambal.attendancetracker.domain.model.Holiday
 import com.sambal.attendancetracker.domain.repository.HolidayRepository
 import com.sambal.attendancetracker.domain.repository.MarkHolidayPersistenceResult
+import com.sambal.attendancetracker.domain.schedule.AppTime
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
@@ -28,15 +30,18 @@ class HolidayRepositoryImpl
         private val holidayDao: HolidayDao,
         private val checkInDao: CheckInDao,
         private val attendanceEventDao: AttendanceEventDao,
+        private val clock: Clock,
     ) : HolidayRepository {
         constructor(
             database: AttendanceDatabase,
             holidayDao: HolidayDao,
+            clock: Clock = Clock.system(AppTime.ZONE_ID),
         ) : this(
             database = database,
             holidayDao = holidayDao,
             checkInDao = database.checkInDao(),
             attendanceEventDao = database.attendanceEventDao(),
+            clock = clock,
         )
 
         override fun observeAll(): Flow<List<Holiday>> =
@@ -51,7 +56,7 @@ class HolidayRepositoryImpl
                 if (existing != null) {
                     existing.toDomain()
                 } else {
-                    val now = System.currentTimeMillis()
+                    val now = clock.millis()
                     val entity =
                         HolidayEntity(
                             id = UUID.randomUUID().toString(),

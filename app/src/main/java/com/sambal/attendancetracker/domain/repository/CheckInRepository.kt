@@ -40,7 +40,7 @@ interface CheckInRepository {
         checkInId: String,
         answer: Answer,
         source: EventSource = EventSource.USER,
-        answeredAt: Instant = Instant.now(),
+        answeredAt: Instant,
     ): CheckIn
 
     /** Reverts a check-in back to unanswered and appends an UNDONE event atomically. */

@@ -8,9 +8,10 @@ import com.sambal.attendancetracker.data.local.mapper.toEntity
 import com.sambal.attendancetracker.domain.model.AppSettings
 import com.sambal.attendancetracker.domain.model.SetupState
 import com.sambal.attendancetracker.domain.repository.SettingsRepository
+import com.sambal.attendancetracker.domain.schedule.AppTime
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
-import java.time.Instant
+import java.time.Clock
 import javax.inject.Inject
 
 class SettingsRepositoryImpl
@@ -18,7 +19,17 @@ class SettingsRepositoryImpl
     constructor(
         private val database: AttendanceDatabase,
         private val settingsDao: SettingsDao,
+        private val clock: Clock,
     ) : SettingsRepository {
+        constructor(
+            database: AttendanceDatabase,
+            settingsDao: SettingsDao,
+        ) : this(
+            database = database,
+            settingsDao = settingsDao,
+            clock = Clock.system(AppTime.ZONE_ID),
+        )
+
         override fun observeSettings(): Flow<AppSettings> =
             settingsDao.observe().map { entity -> entity?.toDomain() ?: AppSettings() }
 
@@ -28,7 +39,7 @@ class SettingsRepositoryImpl
                 if (existing != null) {
                     existing.toDomain()
                 } else {
-                    val now = Instant.now()
+                    val now = clock.instant()
                     val defaults = AppSettings(updatedAt = now)
                     settingsDao.insertIgnore(defaults.toEntity(version = 1))
                     (settingsDao.get() ?: defaults.toEntity(version = 1)).toDomain()
@@ -43,7 +54,7 @@ class SettingsRepositoryImpl
             AppSettings(periodMinutes = periodMinutes, targetPercent = targetPercent)
             return database.withTransaction {
                 val existing = settingsDao.get()
-                val now = Instant.now()
+                val now = clock.instant()
                 val base = existing?.toDomain() ?: AppSettings(updatedAt = now)
                 val updated =
                     base.copy(
@@ -65,7 +76,7 @@ class SettingsRepositoryImpl
             AppSettings(setupState = setupState, setupNextWeekday = setupNextWeekday)
             return database.withTransaction {
                 val existing = settingsDao.get()
-                val now = Instant.now()
+                val now = clock.instant()
                 val base = existing?.toDomain() ?: AppSettings(updatedAt = now)
                 val updated =
                     base.copy(

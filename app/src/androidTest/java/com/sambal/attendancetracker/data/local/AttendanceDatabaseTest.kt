@@ -336,7 +336,11 @@ class AttendanceDatabaseTest {
                     updatedAt = Instant.now(),
                 )
             assertTrue(checkInRepo.insertIdempotently(checkIn))
-            checkInRepo.answerCheckIn(checkIn.id, Answer.ATTENDED)
+            checkInRepo.answerCheckIn(
+                checkInId = checkIn.id,
+                answer = Answer.ATTENDED,
+                answeredAt = Instant.parse("2026-12-07T04:25:00Z"),
+            )
 
             val h1 = holidayRepo.addHoliday(date)
             val h2 = holidayRepo.addHoliday(date)
@@ -403,7 +407,11 @@ class AttendanceDatabaseTest {
                     updatedAt = Instant.now(),
                 )
             assertTrue(checkInRepo.insertIdempotently(checkIn))
-            checkInRepo.answerCheckIn(checkIn.id, Answer.ATTENDED)
+            checkInRepo.answerCheckIn(
+                checkInId = checkIn.id,
+                answer = Answer.ATTENDED,
+                answeredAt = Instant.parse("2026-12-08T04:25:00Z"),
+            )
             holidayRepo.addHoliday(date)
             notificationLogRepo.insert(
                 NotificationLogEntry(

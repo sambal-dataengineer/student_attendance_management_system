@@ -6,7 +6,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -51,7 +50,6 @@ private val CARD_PADDING = 16.dp
 private val SECTION_GAP = 16.dp
 private val ITEM_GAP = 8.dp
 private val MIN_TOUCH_HEIGHT = 48.dp
-private const val ZERO_INSET = 0
 private const val CSV_MIME_TYPE = "text/csv"
 
 const val TEST_TAG_EXPORT_RECORDS_BUTTON = "export_records_button"
@@ -127,7 +125,6 @@ fun ExportDataScreen(
 ) {
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        contentWindowInsets = WindowInsets(ZERO_INSET, ZERO_INSET, ZERO_INSET, ZERO_INSET),
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(

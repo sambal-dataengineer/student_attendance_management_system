@@ -4,7 +4,6 @@ import android.content.res.Configuration
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -45,7 +44,6 @@ private val CARD_PADDING = 16.dp
 private val SECTION_GAP = 16.dp
 private val ITEM_GAP = 8.dp
 private val MIN_TOUCH_HEIGHT = 48.dp
-private const val ZERO_INSET = 0
 
 const val TEST_TAG_DELETE_DATA_INPUT = "delete_data_confirmation_input"
 const val TEST_TAG_DELETE_DATA_CONFIRM_BUTTON = "delete_data_confirm_button"
@@ -87,7 +85,6 @@ fun DeleteDataScreen(
 ) {
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        contentWindowInsets = WindowInsets(ZERO_INSET, ZERO_INSET, ZERO_INSET, ZERO_INSET),
         topBar = {
             TopAppBar(
                 title = { Text(text = stringResource(R.string.delete_data_title)) },

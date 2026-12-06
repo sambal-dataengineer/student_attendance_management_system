@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -66,9 +65,9 @@ private val ITEM_GAP = 12.dp
 private val SMALL_GAP = 4.dp
 private val EMPTY_PADDING = 24.dp
 private val MIN_TOUCH_HEIGHT = 48.dp
-private const val ZERO_INSET = 0
 
 const val TEST_TAG_HOLIDAYS_ADD_BUTTON = "holidays_add_button"
+const val TEST_TAG_HOLIDAYS_LIST = "holidays_list"
 
 fun holidayRowTag(date: LocalDate): String = "holiday_row_$date"
 
@@ -137,7 +136,6 @@ fun HolidaysScreen(
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        contentWindowInsets = WindowInsets(ZERO_INSET, ZERO_INSET, ZERO_INSET, ZERO_INSET),
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
@@ -269,7 +267,10 @@ private fun HolidaysListContent(
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
-        modifier = modifier.fillMaxWidth(),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .testTag(TEST_TAG_HOLIDAYS_LIST),
         contentPadding = PaddingValues(SCREEN_PADDING),
         verticalArrangement = Arrangement.spacedBy(ITEM_GAP),
     ) {

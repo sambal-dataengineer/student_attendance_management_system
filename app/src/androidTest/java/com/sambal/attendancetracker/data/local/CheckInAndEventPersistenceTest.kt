@@ -128,7 +128,11 @@ class CheckInAndEventPersistenceTest {
 
             // PARTIAL is invalid for weight-1 slots and must leave the row unanswered.
             try {
-                checkInRepo.answerCheckIn(first.id, Answer.PARTIAL)
+                checkInRepo.answerCheckIn(
+                    checkInId = first.id,
+                    answer = Answer.PARTIAL,
+                    answeredAt = Instant.parse("2026-12-07T04:25:00Z"),
+                )
                 fail("Expected IllegalArgumentException for PARTIAL on weight-1 check-in")
             } catch (_: IllegalArgumentException) {
                 // Expected.
@@ -169,7 +173,11 @@ class CheckInAndEventPersistenceTest {
                         updatedAt = Instant.now(),
                     )
                 checkInRepo.insertIdempotently(checkIn)
-                checkInRepo.answerCheckIn(checkIn.id, answer)
+                checkInRepo.answerCheckIn(
+                    checkInId = checkIn.id,
+                    answer = answer,
+                    answeredAt = Instant.parse("2026-12-01T05:15:00Z").plusSeconds(dayOffset * 86_400),
+                )
             }
 
             createAndAnswer(0, weight = 1, Answer.ATTENDED) // +1 / +1
@@ -213,7 +221,11 @@ class CheckInAndEventPersistenceTest {
                 )
 
             try {
-                failingRepo.answerCheckIn(checkIn.id, Answer.PARTIAL)
+                failingRepo.answerCheckIn(
+                    checkInId = checkIn.id,
+                    answer = Answer.PARTIAL,
+                    answeredAt = Instant.parse("2026-12-07T06:15:00Z"),
+                )
                 fail("Expected simulated crash")
             } catch (_: IllegalStateException) {
                 // Expected.
@@ -226,11 +238,21 @@ class CheckInAndEventPersistenceTest {
             assertTrue(eventRepo.getForCheckIn(checkIn.id).isEmpty())
 
             // Normal answer -> change -> undo sequence works and preserves audit trail.
-            val answered = checkInRepo.answerCheckIn(checkIn.id, Answer.PARTIAL)
+            val answered =
+                checkInRepo.answerCheckIn(
+                    checkInId = checkIn.id,
+                    answer = Answer.PARTIAL,
+                    answeredAt = Instant.parse("2026-12-07T06:16:00Z"),
+                )
             assertEquals(Answer.PARTIAL, answered.answer)
             assertEquals(1, answered.attendedPeriods)
 
-            val changed = checkInRepo.answerCheckIn(checkIn.id, Answer.ATTENDED)
+            val changed =
+                checkInRepo.answerCheckIn(
+                    checkInId = checkIn.id,
+                    answer = Answer.ATTENDED,
+                    answeredAt = Instant.parse("2026-12-07T06:17:00Z"),
+                )
             assertEquals(Answer.ATTENDED, changed.answer)
             assertEquals(2, changed.attendedPeriods)
 
@@ -293,7 +315,11 @@ class CheckInAndEventPersistenceTest {
                     updatedAt = Instant.now(),
                 )
             checkInRepo.insertIdempotently(checkIn)
-            checkInRepo.answerCheckIn(checkIn.id, Answer.ATTENDED)
+            checkInRepo.answerCheckIn(
+                checkInId = checkIn.id,
+                answer = Answer.ATTENDED,
+                answeredAt = Instant.parse("2026-12-09T09:25:00Z"),
+            )
 
             subjectRepo.archiveSubject(subject.id)
 
@@ -371,7 +397,11 @@ class CheckInAndEventPersistenceTest {
                 updatedAt = Instant.now(),
             )
         checkInRepo.insertIdempotently(checkIn)
-        checkInRepo.answerCheckIn(checkIn.id, answer)
+        checkInRepo.answerCheckIn(
+            checkInId = checkIn.id,
+            answer = answer,
+            answeredAt = Instant.parse("2026-12-01T05:15:00Z").plusSeconds(dayOffset * 86_400),
+        )
     }
 
     @Test

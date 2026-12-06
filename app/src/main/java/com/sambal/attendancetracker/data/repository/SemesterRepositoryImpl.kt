@@ -11,8 +11,11 @@ import com.sambal.attendancetracker.data.local.entity.SubjectEntity
 import com.sambal.attendancetracker.data.local.mapper.toDomain
 import com.sambal.attendancetracker.domain.model.Semester
 import com.sambal.attendancetracker.domain.repository.SemesterRepository
+import com.sambal.attendancetracker.domain.schedule.AppTime
+import com.sambal.attendancetracker.domain.schedule.currentAppDate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
@@ -27,15 +30,18 @@ class SemesterRepositoryImpl
         private val semesterDao: SemesterDao,
         private val subjectDao: SubjectDao,
         private val slotDao: SlotDao,
+        private val clock: Clock,
     ) : SemesterRepository {
         constructor(
             database: AttendanceDatabase,
             semesterDao: SemesterDao,
+            clock: Clock = Clock.system(AppTime.ZONE_ID),
         ) : this(
             database = database,
             semesterDao = semesterDao,
             subjectDao = database.subjectDao(),
             slotDao = database.slotDao(),
+            clock = clock,
         )
 
         override fun observeCurrentSemester(): Flow<Semester?> =
@@ -50,12 +56,12 @@ class SemesterRepositoryImpl
                 if (existing != null) {
                     existing.toDomain()
                 } else {
-                    val now = System.currentTimeMillis()
+                    val now = clock.millis()
                     val entity =
                         SemesterEntity(
                             id = UUID.randomUUID().toString(),
                             name = DEFAULT_SEMESTER_NAME,
-                            startedOn = LocalDate.now().toString(),
+                            startedOn = clock.currentAppDate().toString(),
                             endedOn = null,
                             isCurrent = true,
                             updatedAt = now,
@@ -75,7 +81,7 @@ class SemesterRepositoryImpl
                 name = name,
                 startedOn = startedOn,
                 copyTimetable = false,
-                createdAt = Instant.now(),
+                createdAt = clock.instant(),
             )
 
         override suspend fun startNewSemester(
@@ -172,7 +178,7 @@ class SemesterRepositoryImpl
                     semesterDao.getById(semesterId)
                         ?: throw NoSuchElementException("Semester not found: $semesterId")
                 if (existing.archivedAt == null) {
-                    val now = System.currentTimeMillis()
+                    val now = clock.millis()
                     semesterDao.update(
                         existing.copy(
                             archivedAt = now,

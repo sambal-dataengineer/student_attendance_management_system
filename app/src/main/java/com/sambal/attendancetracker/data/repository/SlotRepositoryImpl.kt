@@ -12,6 +12,7 @@ import com.sambal.attendancetracker.domain.model.ClassSlot
 import com.sambal.attendancetracker.domain.model.SlotLimitExceededException
 import com.sambal.attendancetracker.domain.model.SlotOverlapException
 import com.sambal.attendancetracker.domain.repository.SlotRepository
+import com.sambal.attendancetracker.domain.schedule.AppTime
 import com.sambal.attendancetracker.domain.schedule.SlotRange
 import com.sambal.attendancetracker.domain.schedule.TimeRange
 import com.sambal.attendancetracker.domain.schedule.findOverlap
@@ -44,7 +45,7 @@ class SlotRepositoryImpl
             database = database,
             slotDao = slotDao,
             subjectDao = subjectDao,
-            clock = Clock.systemUTC(),
+            clock = Clock.system(AppTime.ZONE_ID),
         )
 
         override fun observeActiveSlots(): Flow<List<ClassSlot>> =

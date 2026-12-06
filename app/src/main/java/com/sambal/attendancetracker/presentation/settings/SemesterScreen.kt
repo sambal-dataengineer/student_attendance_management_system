@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -61,8 +60,8 @@ private val ITEM_GAP = 12.dp
 private val SMALL_GAP = 4.dp
 private val CHECKBOX_GAP = 8.dp
 private val MIN_TOUCH_HEIGHT = 48.dp
-private const val ZERO_INSET = 0
 
+const val TEST_TAG_SEMESTER_LIST = "semester_list"
 const val TEST_TAG_SEMESTER_START_NEW_BUTTON = "semester_start_new_button"
 const val TEST_TAG_SEMESTER_NAME_INPUT = "semester_name_input"
 const val TEST_TAG_SEMESTER_COPY_CHECKBOX = "semester_copy_checkbox"
@@ -122,7 +121,6 @@ fun SemesterScreen(
 ) {
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        contentWindowInsets = WindowInsets(ZERO_INSET, ZERO_INSET, ZERO_INSET, ZERO_INSET),
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
@@ -147,7 +145,8 @@ fun SemesterScreen(
                     .fillMaxSize()
                     .padding(innerPadding)
                     .consumeWindowInsets(innerPadding)
-                    .imePadding(),
+                    .imePadding()
+                    .testTag(TEST_TAG_SEMESTER_LIST),
             contentPadding = PaddingValues(SCREEN_PADDING),
             verticalArrangement = Arrangement.spacedBy(ITEM_GAP),
         ) {

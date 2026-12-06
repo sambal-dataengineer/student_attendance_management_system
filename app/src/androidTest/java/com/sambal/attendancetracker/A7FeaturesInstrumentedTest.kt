@@ -6,16 +6,21 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.datastore.core.DataStore
@@ -47,6 +52,7 @@ import com.sambal.attendancetracker.domain.model.SetupState
 import com.sambal.attendancetracker.domain.schedule.AppTime
 import com.sambal.attendancetracker.domain.schedule.TimeRange
 import com.sambal.attendancetracker.domain.schedule.appWeekday
+import com.sambal.attendancetracker.domain.schedule.currentAppDate
 import com.sambal.attendancetracker.domain.usecase.AnswerCheckIn
 import com.sambal.attendancetracker.domain.usecase.AnswerCheckInResult
 import com.sambal.attendancetracker.domain.usecase.BuildAttendanceRecordsCsv
@@ -63,9 +69,11 @@ import com.sambal.attendancetracker.presentation.components.answerButtonTag
 import com.sambal.attendancetracker.presentation.components.formatFullDisplay
 import com.sambal.attendancetracker.presentation.components.formatShortDisplay
 import com.sambal.attendancetracker.presentation.navigation.AppRootViewModel
+import com.sambal.attendancetracker.presentation.navigation.AppRoutes
 import com.sambal.attendancetracker.presentation.navigation.AttendanceAppRoot
 import com.sambal.attendancetracker.presentation.onboarding.OnboardingTimetableViewModel
 import com.sambal.attendancetracker.presentation.onboarding.OnboardingViewModel
+import com.sambal.attendancetracker.presentation.onboarding.TEST_TAG_WELCOME_CONTINUE
 import com.sambal.attendancetracker.presentation.settings.DeleteDataRoute
 import com.sambal.attendancetracker.presentation.settings.DeleteDataViewModel
 import com.sambal.attendancetracker.presentation.settings.ExportDataViewModel
@@ -78,7 +86,9 @@ import com.sambal.attendancetracker.presentation.settings.SettingsRoute
 import com.sambal.attendancetracker.presentation.settings.SettingsViewModel
 import com.sambal.attendancetracker.presentation.settings.TEST_TAG_DELETE_DATA_CONFIRM_BUTTON
 import com.sambal.attendancetracker.presentation.settings.TEST_TAG_DELETE_DATA_INPUT
+import com.sambal.attendancetracker.presentation.settings.TEST_TAG_HOLIDAYS_LIST
 import com.sambal.attendancetracker.presentation.settings.TEST_TAG_SEMESTER_CONFIRM_BUTTON
+import com.sambal.attendancetracker.presentation.settings.TEST_TAG_SEMESTER_LIST
 import com.sambal.attendancetracker.presentation.settings.TEST_TAG_SEMESTER_NAME_INPUT
 import com.sambal.attendancetracker.presentation.settings.TEST_TAG_SEMESTER_NEXT_BUTTON
 import com.sambal.attendancetracker.presentation.settings.TEST_TAG_SEMESTER_START_NEW_BUTTON
@@ -102,6 +112,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -179,14 +190,20 @@ class A7FeaturesInstrumentedTest {
                 .inMemoryDatabaseBuilder(context, AttendanceDatabase::class.java)
                 .allowMainThreadQueries()
                 .build()
-        settingsRepository = SettingsRepositoryImpl(database, database.settingsDao())
-        semesterRepository = SemesterRepositoryImpl(database, database.semesterDao())
+        settingsRepository = SettingsRepositoryImpl(database, database.settingsDao(), mondayClock)
+        semesterRepository =
+            SemesterRepositoryImpl(
+                database = database,
+                semesterDao = database.semesterDao(),
+                clock = mondayClock,
+            )
         subjectRepository =
             SubjectRepositoryImpl(
                 database = database,
                 semesterDao = database.semesterDao(),
                 subjectDao = database.subjectDao(),
                 slotDao = database.slotDao(),
+                clock = mondayClock,
             )
         slotRepository =
             SlotRepositoryImpl(
@@ -200,8 +217,9 @@ class A7FeaturesInstrumentedTest {
                 database = database,
                 checkInDao = database.checkInDao(),
                 attendanceEventDao = database.attendanceEventDao(),
+                clock = mondayClock,
             )
-        holidayRepository = HolidayRepositoryImpl(database, database.holidayDao())
+        holidayRepository = HolidayRepositoryImpl(database, database.holidayDao(), mondayClock)
         notificationLogRepository = NotificationLogRepositoryImpl(database.notificationLogDao())
 
         dataStoreScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -226,7 +244,7 @@ class A7FeaturesInstrumentedTest {
     @Test
     fun markHoliday_e3_and_e14_cancelsLiveNotification_keepsStats_andRejectsAnswer() =
         runBlocking {
-            val today = LocalDate.of(2026, 12, 7)
+            val today = mondayClock.currentAppDate()
             val sem = semesterRepository.getOrCreateCurrentSemester()
             val maths = subjectRepository.createSubject(sem.id, "Maths", 4, 5).subject
             val checkIn =
@@ -241,10 +259,19 @@ class A7FeaturesInstrumentedTest {
                     status = CheckInStatus.NOTIFIED,
                     updatedAt = mondayClock.instant().minusSeconds(3_600),
                 )
-            assertTrue(checkInRepository.insertIdempotently(checkIn))
-            assertTrue(notificationHelper.postCheckInPrompt(checkIn, "Maths", isLate = false))
+            assertTrue(
+                "Precondition failed: check-in row should insert idempotently",
+                checkInRepository.insertIdempotently(checkIn),
+            )
+            assertTrue(
+                "Precondition failed: postCheckInPrompt should post prompt notification",
+                notificationHelper.postCheckInPrompt(checkIn, "Maths", isLate = false),
+            )
             val notificationId = NotificationHelper.notificationIdForCheckIn(checkIn.id)
-            assertTrue(notificationManager.activeNotifications.any { it.id == notificationId })
+            assertTrue(
+                "Live prompt notification $notificationId should become active in NotificationManager",
+                awaitCondition { notificationManager.activeNotifications.any { it.id == notificationId } },
+            )
 
             MarkHoliday(
                 clock = mondayClock,
@@ -253,10 +280,18 @@ class A7FeaturesInstrumentedTest {
                 alarmScheduler = {},
             )(today)
 
-            assertFalse(notificationManager.activeNotifications.any { it.id == notificationId })
+            assertTrue(
+                "E3 failed: MarkHoliday must cancel live notification $notificationId",
+                awaitCondition { notificationManager.activeNotifications.none { it.id == notificationId } },
+            )
             val updated = checkInRepository.getById(checkIn.id)!!
-            assertEquals(Answer.HOLIDAY, updated.answer)
             assertEquals(
+                "E3 failed: unanswered check-in on holiday must resolve to HOLIDAY",
+                Answer.HOLIDAY,
+                updated.answer,
+            )
+            assertEquals(
+                "E3 failed: resolving check-in on holiday must append HOLIDAY_APPLIED audit event",
                 EventType.HOLIDAY_APPLIED.name,
                 database
                     .attendanceEventDao()
@@ -266,7 +301,11 @@ class A7FeaturesInstrumentedTest {
             )
 
             val statsCount = checkInRepository.observeSubjectCounts(sem.id).first()[maths.id]
-            assertEquals(AttendanceCount(4, 5), statsCount)
+            assertEquals(
+                "E3 failed: marking holiday must leave attendance counts (4/5) unchanged",
+                AttendanceCount(4, 5),
+                statsCount,
+            )
 
             val rejected =
                 AnswerCheckIn(mondayClock, checkInRepository, holidayRepository)(
@@ -274,7 +313,10 @@ class A7FeaturesInstrumentedTest {
                     answer = Answer.ATTENDED,
                     now = mondayClock.instant(),
                 )
-            assertTrue(rejected is AnswerCheckInResult.RejectedHoliday)
+            assertTrue(
+                "E14 failed: answering a check-in on a holiday must return RejectedHoliday, got $rejected",
+                rejected is AnswerCheckInResult.RejectedHoliday,
+            )
         }
 
     @Test
@@ -424,10 +466,10 @@ class A7FeaturesInstrumentedTest {
                     writeCsvToOutputStream(stream, content)
                 }
 
-                val deadline = System.currentTimeMillis() + 5_000L
-                while ((!outFile.exists() || outFile.length() == 0L) && System.currentTimeMillis() < deadline) {
-                    Thread.sleep(50)
-                }
+                assertTrue(
+                    "Export output file should be written within 5s",
+                    awaitCondition { outFile.exists() && outFile.length() > 0L },
+                )
 
                 val bytes = outFile.readBytes()
                 assertTrue(bytes.size >= 3)
@@ -458,42 +500,59 @@ class A7FeaturesInstrumentedTest {
         var workCancelled = false
         launchAppRoot(onWorkCancel = { workCancelled = true })
 
-        composeRule.onNode(hasText(context.getString(R.string.tab_settings)) and isSelectable()).performClick()
-        composeRule.onNodeWithTag(TEST_TAG_SETTINGS_DELETE_DATA).performClick()
+        waitForTab(context.getString(R.string.tab_settings)).performClick()
+        waitForTag(TEST_TAG_SETTINGS_DELETE_DATA).performScrollTo().performClick()
 
-        composeRule.onNodeWithTag(TEST_TAG_DELETE_DATA_CONFIRM_BUTTON).assertIsNotEnabled()
+        waitForTag(TEST_TAG_DELETE_DATA_CONFIRM_BUTTON).performScrollTo().assertIsNotEnabled()
         composeRule.onNodeWithTag(TEST_TAG_DELETE_DATA_INPUT).performTextInput("delete")
-        composeRule.onNodeWithTag(TEST_TAG_DELETE_DATA_CONFIRM_BUTTON).assertIsNotEnabled()
+        composeRule.onNodeWithTag(TEST_TAG_DELETE_DATA_CONFIRM_BUTTON).performScrollTo().assertIsNotEnabled()
+
+        composeRule.onNodeWithTag(TEST_TAG_DELETE_DATA_INPUT).performTextReplacement("DELETE1")
+        composeRule.onNodeWithTag(TEST_TAG_DELETE_DATA_CONFIRM_BUTTON).performScrollTo().assertIsNotEnabled()
 
         composeRule.onNodeWithTag(TEST_TAG_DELETE_DATA_INPUT).performTextReplacement("DELETE")
-        composeRule.onNodeWithTag(TEST_TAG_DELETE_DATA_CONFIRM_BUTTON).assertIsEnabled().performClick()
+        composeRule
+            .onNodeWithTag(TEST_TAG_DELETE_DATA_CONFIRM_BUTTON)
+            .performScrollTo()
+            .assertIsEnabled()
+            .performClick()
 
-        waitForText(context.getString(R.string.onboarding_continue)).assertIsDisplayed()
+        waitForTag(TEST_TAG_WELCOME_CONTINUE).assertIsDisplayed().assertIsEnabled()
+        composeRule.onNodeWithText(context.getString(R.string.onboarding_continue)).assertIsDisplayed()
 
         runBlocking {
-            assertTrue(workCancelled)
-            assertFalse(notificationPreferencesStore.hasPromptedNotificationPermission.first())
+            assertTrue("Background catch-up work must be cancelled on data wipe", workCancelled)
+            assertFalse(
+                "Notification permission prompt flag must be cleared on data wipe",
+                notificationPreferencesStore.hasPromptedNotificationPermission.first(),
+            )
             val progress = onboardingStore.progress.first()
-            assertFalse(progress.isSetupComplete)
-            assertFalse(progress.isBasicsDone)
+            assertFalse("Onboarding setupComplete must reset to false", progress.isSetupComplete)
+            assertFalse("Onboarding basicsDone must reset to false", progress.isBasicsDone)
 
             val settings = settingsRepository.getSettings()
-            assertEquals(50, settings.periodMinutes)
-            assertEquals(75, settings.targetPercent)
-            assertEquals(SetupState.IN_PROGRESS, settings.setupState)
+            assertEquals("Period minutes must reset to default 50", 50, settings.periodMinutes)
+            assertEquals("Target percent must reset to default 75", 75, settings.targetPercent)
+            assertEquals("SetupState must reset to IN_PROGRESS", SetupState.IN_PROGRESS, settings.setupState)
 
             val sem = semesterRepository.getOrCreateCurrentSemester()
-            assertEquals("Semester 1", sem.name)
-            assertTrue(subjectRepository.observeActiveSubjects(sem.id).first().isEmpty())
-            assertTrue(holidayRepository.observeAll().first().isEmpty())
+            assertEquals("Default Semester 1 must be re-seeded", "Semester 1", sem.name)
+            assertTrue(
+                "All subjects must be wiped after delete my data",
+                subjectRepository.observeActiveSubjects(sem.id).first().isEmpty(),
+            )
+            assertTrue(
+                "All holidays must be wiped after delete my data",
+                holidayRepository.observeAll().first().isEmpty(),
+            )
         }
     }
 
     @Test
     fun todayHolidayMenu_andSettingsSemesterAndHolidaysScreens_workEndToEnd() {
+        val today = mondayClock.currentAppDate()
         val checkInId =
             runBlocking {
-                val today = LocalDate.of(2026, 12, 7)
                 val sem = semesterRepository.getOrCreateCurrentSemester()
                 val maths = subjectRepository.createSubject(sem.id, "Maths").subject
                 slotRepository.createSlot(
@@ -522,47 +581,79 @@ class A7FeaturesInstrumentedTest {
         launchAppRoot()
 
         // Mark today as holiday from Today top bar menu.
-        composeRule.onNodeWithTag(TEST_TAG_TODAY_HOLIDAY_BUTTON).performClick()
-        composeRule.onNodeWithTag(TEST_TAG_TODAY_HOLIDAY_TODAY).performClick()
+        waitForTag(TEST_TAG_TODAY_HOLIDAY_BUTTON).performClick()
+        waitForTag(TEST_TAG_TODAY_HOLIDAY_TODAY).performClick()
 
         waitForText(context.getString(R.string.today_holiday_banner)).assertIsDisplayed()
         composeRule.onNodeWithTag(answerButtonTag(checkInId, Answer.ATTENDED)).assertDoesNotExist()
         val expectedMarked =
             context.getString(
                 R.string.holiday_marked_feedback,
-                LocalDate.of(2026, 12, 7).formatShortDisplay(),
+                today.formatShortDisplay(),
             )
-        composeRule.onNodeWithText(expectedMarked).assertIsDisplayed()
+        waitForText(expectedMarked).assertIsDisplayed()
 
         // Navigate to Settings -> Holidays and remove today's holiday.
-        composeRule.onNode(hasText(context.getString(R.string.tab_settings)) and isSelectable()).performClick()
-        composeRule.onNodeWithTag(TEST_TAG_SETTINGS_HOLIDAYS).performClick()
+        waitForTab(context.getString(R.string.tab_settings)).performClick()
+        waitForTag(TEST_TAG_SETTINGS_HOLIDAYS).performScrollTo().performClick()
 
-        val today = LocalDate.of(2026, 12, 7)
-        composeRule.onNodeWithTag(holidayRowTag(today)).assertIsDisplayed()
+        waitForTag(TEST_TAG_HOLIDAYS_LIST).performScrollToNode(hasTestTag(holidayRowTag(today)))
+        waitForTag(holidayRowTag(today)).assertIsDisplayed()
         composeRule.onNodeWithTag(holidayRemoveTag(today)).performClick()
-        composeRule.onNodeWithText(context.getString(R.string.holidays_remove_confirm)).performClick()
+        waitForText(context.getString(R.string.holidays_remove_confirm)).performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag(holidayRowTag(today)).fetchSemanticsNodes().isEmpty()
+        }
         composeRule.onNodeWithTag(holidayRowTag(today)).assertDoesNotExist()
 
         // Back to Settings -> Semester -> start Semester 2 copying timetable.
         composeRule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-        composeRule.onNodeWithTag(TEST_TAG_SETTINGS_SEMESTER).performClick()
+        waitForTag(TEST_TAG_SETTINGS_SEMESTER).performScrollTo().performClick()
 
-        composeRule.onNodeWithTag(TEST_TAG_SEMESTER_START_NEW_BUTTON).performClick()
-        composeRule.onNodeWithTag(TEST_TAG_SEMESTER_NAME_INPUT).performTextReplacement("Spring 2027")
+        waitForTag(TEST_TAG_SEMESTER_START_NEW_BUTTON).performClick()
+        waitForTag(TEST_TAG_SEMESTER_NAME_INPUT).performTextReplacement("Spring 2027")
         composeRule.onNodeWithTag(TEST_TAG_SEMESTER_NEXT_BUTTON).performClick()
-        composeRule.onNodeWithTag(TEST_TAG_SEMESTER_CONFIRM_BUTTON).performClick()
+        waitForTag(TEST_TAG_SEMESTER_CONFIRM_BUTTON).performClick()
 
         waitForText("Spring 2027").assertIsDisplayed()
-        composeRule.onNodeWithText("Semester 1").assertIsDisplayed()
         val archivedRange =
             context.getString(
                 R.string.semester_date_range,
-                LocalDate.of(2026, 12, 7).formatFullDisplay(),
-                LocalDate.of(2026, 12, 7).formatFullDisplay(),
+                today.formatFullDisplay(),
+                today.formatFullDisplay(),
             )
+        waitForTag(TEST_TAG_SEMESTER_LIST).performScrollToNode(hasText(archivedRange))
+        composeRule.onNodeWithText("Semester 1").assertIsDisplayed()
         composeRule.onNodeWithText(archivedRange).assertIsDisplayed()
     }
+
+    private suspend fun awaitCondition(
+        timeoutMs: Long = 5_000L,
+        condition: suspend () -> Boolean,
+    ): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (condition()) return true
+            delay(50)
+        }
+        return condition()
+    }
+
+    private fun waitForTab(label: String) =
+        composeRule
+            .also { rule ->
+                rule.waitUntil(5_000) {
+                    rule.onAllNodes(hasText(label) and isSelectable()).fetchSemanticsNodes().isNotEmpty()
+                }
+            }.onNode(hasText(label) and isSelectable())
+
+    private fun waitForTag(tag: String) =
+        composeRule
+            .also { rule ->
+                rule.waitUntil(5_000) {
+                    rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+                }
+            }.onNodeWithTag(tag)
 
     private fun waitForText(text: String) =
         composeRule
@@ -642,23 +733,44 @@ class A7FeaturesInstrumentedTest {
                 alarmScheduler = {},
             )
 
+        // Scope onboarding ViewModels per ONBOARDING_GRAPH backstack entry ID so recompositions never recreate them,
+        // while a Delete-data session reset (new ONBOARDING_GRAPH ID) creates a fresh ViewModel reading reset state.
+        val onboardingViewModels = mutableMapOf<String, OnboardingViewModel>()
+        val onboardingTimetableViewModels = mutableMapOf<String, OnboardingTimetableViewModel>()
+
         composeRule.setContent {
             AttendanceTrackerTheme {
                 AttendanceAppRoot(
                     areNotificationsEnabled = { true },
                     rootViewModel = rootViewModel,
-                    onboardingViewModelProvider = { _, _ ->
-                        OnboardingViewModel(settingsRepository, semesterRepository, onboardingStore)
+                    onboardingViewModelProvider = { controller, entry ->
+                        val graphEntry =
+                            remember(entry) {
+                                controller.getBackStackEntry(AppRoutes.ONBOARDING_GRAPH)
+                            }
+                        remember(graphEntry.id) {
+                            onboardingViewModels.getOrPut(graphEntry.id) {
+                                OnboardingViewModel(settingsRepository, semesterRepository, onboardingStore)
+                            }
+                        }
                     },
-                    onboardingTimetableViewModelProvider = { _, _ ->
-                        OnboardingTimetableViewModel(
-                            settingsRepository = settingsRepository,
-                            semesterRepository = semesterRepository,
-                            onboardingProgressStore = onboardingStore,
-                            subjectRepository = subjectRepository,
-                            slotRepository = slotRepository,
-                            alarmScheduler = {},
-                        )
+                    onboardingTimetableViewModelProvider = { controller, entry ->
+                        val graphEntry =
+                            remember(entry) {
+                                controller.getBackStackEntry(AppRoutes.ONBOARDING_GRAPH)
+                            }
+                        remember(graphEntry.id) {
+                            onboardingTimetableViewModels.getOrPut(graphEntry.id) {
+                                OnboardingTimetableViewModel(
+                                    settingsRepository = settingsRepository,
+                                    semesterRepository = semesterRepository,
+                                    onboardingProgressStore = onboardingStore,
+                                    subjectRepository = subjectRepository,
+                                    slotRepository = slotRepository,
+                                    alarmScheduler = {},
+                                )
+                            }
+                        }
                     },
                     todayTabContent = { openPending, openHistory ->
                         TodayRoute(

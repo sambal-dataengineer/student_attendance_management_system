@@ -15,10 +15,12 @@ import com.sambal.attendancetracker.domain.model.Subject
 import com.sambal.attendancetracker.domain.model.SubjectLimitExceededException
 import com.sambal.attendancetracker.domain.model.SubjectWithBalance
 import com.sambal.attendancetracker.domain.repository.SubjectRepository
+import com.sambal.attendancetracker.domain.schedule.AppTime
 import com.sambal.attendancetracker.domain.text.CleanNameResult
 import com.sambal.attendancetracker.domain.text.TextHygiene
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import java.time.Clock
 import java.util.UUID
 import javax.inject.Inject
 
@@ -33,7 +35,21 @@ class SubjectRepositoryImpl
         private val semesterDao: SemesterDao,
         private val subjectDao: SubjectDao,
         private val slotDao: SlotDao,
+        private val clock: Clock,
     ) : SubjectRepository {
+        constructor(
+            database: AttendanceDatabase,
+            semesterDao: SemesterDao,
+            subjectDao: SubjectDao,
+            slotDao: SlotDao,
+        ) : this(
+            database = database,
+            semesterDao = semesterDao,
+            subjectDao = subjectDao,
+            slotDao = slotDao,
+            clock = Clock.system(AppTime.ZONE_ID),
+        )
+
         override fun observeActiveSubjects(semesterId: String): Flow<List<SubjectWithBalance>> =
             subjectDao.observeActiveWithBalance(semesterId).map { rows -> rows.map { it.toDomain() } }
 
@@ -58,7 +74,7 @@ class SubjectRepositoryImpl
             return database.withTransaction {
                 assertCanCreateSubject(semesterId = semesterId, validName = validName)
 
-                val now = System.currentTimeMillis()
+                val now = clock.millis()
                 val subjectEntity =
                     SubjectEntity(
                         id = UUID.randomUUID().toString(),
@@ -107,7 +123,7 @@ class SubjectRepositoryImpl
                     throw DuplicateSubjectException(validName.clean)
                 }
 
-                val now = System.currentTimeMillis()
+                val now = clock.millis()
                 val updated =
                     existing.copy(
                         name = validName.clean,
@@ -134,7 +150,7 @@ class SubjectRepositoryImpl
                     "Cannot update opening balance for an archived subject."
                 }
                 val existing = subjectDao.getOpeningBalance(subjectId)
-                val now = System.currentTimeMillis()
+                val now = clock.millis()
                 val entity =
                     OpeningBalanceEntity(
                         subjectId = subjectId,
@@ -154,7 +170,7 @@ class SubjectRepositoryImpl
                     subjectDao.getById(subjectId)
                         ?: throw NoSuchElementException("Subject not found: $subjectId")
                 if (existing.archivedAt == null) {
-                    val now = System.currentTimeMillis()
+                    val now = clock.millis()
                     subjectDao.update(
                         existing.copy(
                             archivedAt = now,

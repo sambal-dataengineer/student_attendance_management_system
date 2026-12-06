@@ -15,8 +15,10 @@ import com.sambal.attendancetracker.domain.model.CheckInStatus
 import com.sambal.attendancetracker.domain.model.EventSource
 import com.sambal.attendancetracker.domain.model.EventType
 import com.sambal.attendancetracker.domain.repository.CheckInRepository
+import com.sambal.attendancetracker.domain.schedule.AppTime
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
@@ -27,6 +29,7 @@ class CheckInRepositoryImpl internal constructor(
     private val database: AttendanceDatabase,
     private val checkInDao: CheckInDao,
     private val attendanceEventDao: AttendanceEventDao,
+    private val clock: Clock,
     private val onBeforeEventInsert: () -> Unit = {},
 ) : CheckInRepository {
     @Inject
@@ -34,11 +37,26 @@ class CheckInRepositoryImpl internal constructor(
         database: AttendanceDatabase,
         checkInDao: CheckInDao,
         attendanceEventDao: AttendanceEventDao,
+        clock: Clock,
     ) : this(
         database = database,
         checkInDao = checkInDao,
         attendanceEventDao = attendanceEventDao,
+        clock = clock,
         onBeforeEventInsert = {},
+    )
+
+    constructor(
+        database: AttendanceDatabase,
+        checkInDao: CheckInDao,
+        attendanceEventDao: AttendanceEventDao,
+        onBeforeEventInsert: () -> Unit = {},
+    ) : this(
+        database = database,
+        checkInDao = checkInDao,
+        attendanceEventDao = attendanceEventDao,
+        clock = Clock.system(AppTime.ZONE_ID),
+        onBeforeEventInsert = onBeforeEventInsert,
     )
 
     override fun observeForDate(localDate: LocalDate): Flow<List<CheckIn>> =
@@ -83,7 +101,7 @@ class CheckInRepositoryImpl internal constructor(
                 checkInDao.getById(checkInId)
                     ?: throw NoSuchElementException("Check-in not found: $checkInId")
             val contribution = Contribution.of(answer = answer, weight = existing.weight)
-            val now = System.currentTimeMillis()
+            val now = clock.millis()
             val oldAnswer = existing.answer?.let(Answer::valueOf)
             val oldAttended = if (oldAnswer != null) existing.attendedPeriods else null
             val updated =
@@ -130,7 +148,7 @@ class CheckInRepositoryImpl internal constructor(
             val oldAnswer =
                 existing.answer?.let(Answer::valueOf)
                     ?: throw IllegalStateException("Cannot undo an unanswered check-in: $checkInId")
-            val now = System.currentTimeMillis()
+            val now = clock.millis()
             val updated =
                 existing.copy(
                     answer = null,
@@ -169,7 +187,7 @@ class CheckInRepositoryImpl internal constructor(
             val existing =
                 checkInDao.getById(checkInId)
                     ?: throw NoSuchElementException("Check-in not found: $checkInId")
-            val now = System.currentTimeMillis()
+            val now = clock.millis()
             val updated =
                 existing.copy(
                     status = status.name,

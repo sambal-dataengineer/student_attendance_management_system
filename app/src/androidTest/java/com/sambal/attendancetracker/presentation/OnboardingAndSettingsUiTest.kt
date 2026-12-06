@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -51,7 +52,11 @@ import com.sambal.attendancetracker.presentation.settings.ReliableRemindersScree
 import com.sambal.attendancetracker.presentation.settings.ReliableRemindersUiState
 import com.sambal.attendancetracker.presentation.settings.SettingsRoute
 import com.sambal.attendancetracker.presentation.settings.SettingsViewModel
+import com.sambal.attendancetracker.presentation.settings.TEST_TAG_SETTINGS_DELETE_DATA
+import com.sambal.attendancetracker.presentation.settings.TEST_TAG_SETTINGS_EXPORT_DATA
+import com.sambal.attendancetracker.presentation.settings.TEST_TAG_SETTINGS_HOLIDAYS
 import com.sambal.attendancetracker.presentation.settings.TEST_TAG_SETTINGS_RELIABLE_REMINDERS
+import com.sambal.attendancetracker.presentation.settings.TEST_TAG_SETTINGS_SEMESTER
 import com.sambal.attendancetracker.presentation.stats.StatsRoute
 import com.sambal.attendancetracker.presentation.stats.StatsViewModel
 import com.sambal.attendancetracker.presentation.theme.AttendanceTrackerTheme
@@ -186,9 +191,17 @@ class OnboardingAndSettingsUiTest {
         composeRule.onNode(hasText(context.getString(R.string.tab_settings)) and isSelectable()).performClick()
 
         waitForText("40").assertIsDisplayed()
-        composeRule.onNodeWithText(context.getString(R.string.target_percent_value, 80)).assertIsDisplayed()
+        composeRule
+            .onNodeWithText(context.getString(R.string.target_percent_value, 80))
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag(TEST_TAG_SETTINGS_SEMESTER).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag(TEST_TAG_SETTINGS_HOLIDAYS).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag(TEST_TAG_SETTINGS_EXPORT_DATA).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag(TEST_TAG_SETTINGS_DELETE_DATA).performScrollTo().assertIsDisplayed()
         composeRule
             .onNodeWithText(context.getString(R.string.settings_app_version, BuildConfig.VERSION_NAME))
+            .performScrollTo()
             .assertIsDisplayed()
     }
 
@@ -242,7 +255,7 @@ class OnboardingAndSettingsUiTest {
         composeRule.onNodeWithTag(TEST_TAG_NOTIFICATIONS_OFF_BANNER).assertDoesNotExist()
 
         composeRule.onNode(hasText(context.getString(R.string.tab_settings)) and isSelectable()).performClick()
-        composeRule.onNodeWithTag(TEST_TAG_SETTINGS_RELIABLE_REMINDERS).performClick()
+        composeRule.onNodeWithTag(TEST_TAG_SETTINGS_RELIABLE_REMINDERS).performScrollTo().performClick()
         waitForText(context.getString(R.string.reliable_reminders_battery_title)).assertIsDisplayed()
     }
 

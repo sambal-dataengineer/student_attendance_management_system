@@ -18,7 +18,7 @@ interface SemesterRepository {
     /** Starts a new current semester while closing and unmarking the previous current semester. */
     suspend fun startNewSemester(
         name: String,
-        startedOn: LocalDate = LocalDate.now(),
+        startedOn: LocalDate,
     ): Semester
 
     /**
