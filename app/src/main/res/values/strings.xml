@@ -128,8 +128,15 @@
     <string name="today_empty_body">Enjoy your free day, or add classes in Timetable anytime.</string>
     <string name="today_action_pending">Pending</string>
     <string name="today_action_history">History</string>
+    <string name="today_action_holiday">Holiday</string>
     <string name="today_pending_badge_cd">%1$d pending check-ins</string>
-    <string name="today_holiday_banner">🎉 Today is marked as a holiday.</string>
+    <string name="today_holiday_banner">🏖 Holiday today</string>
+    <string name="today_holiday_mark_today">Mark today as holiday</string>
+    <string name="today_holiday_mark_tomorrow">Mark tomorrow as holiday</string>
+    <string name="holiday_marked_feedback">🏖 Marked %1$s as a holiday.</string>
+    <string name="holiday_already_marked_feedback">🏖 %1$s is already marked as a holiday.</string>
+    <string name="holiday_out_of_range">Holidays can only be marked from 7 days ago to 365 days ahead.</string>
+    <string name="holiday_removed_feedback">Removed holiday for %1$s.</string>
     <string name="timetable_full_week_toggle">Full week</string>
     <string name="timetable_add_class_cd">Add class</string>
     <string name="timetable_day_empty">No classes on %1$s</string>
@@ -228,6 +235,68 @@
     <string name="settings_reliable_reminders_title">Reliable reminders</string>
     <string name="settings_reliable_reminders_subtitle">Permissions, battery guide, and delay log</string>
     <string name="settings_turn_on_notifications">Allow notifications</string>
+    <string name="settings_schedule_section">Semester &amp; holidays</string>
+    <string name="settings_semester_title">Semester</string>
+    <string name="settings_semester_subtitle">View current semester or start a new one</string>
+    <string name="settings_holidays_title">Holidays</string>
+    <string name="settings_holidays_subtitle">Mark or remove holiday dates</string>
+    <string name="settings_data_section">Data &amp; privacy</string>
+    <string name="settings_export_title">Export data</string>
+    <string name="settings_export_subtitle">Save attendance records or summary as CSV</string>
+    <string name="settings_delete_data_title">Delete my data</string>
+    <string name="settings_delete_data_subtitle">Permanently erase all local data on this phone</string>
+
+    <!-- Holidays management -->
+    <string name="holidays_title">Holidays</string>
+    <string name="holidays_add_button">Add holiday</string>
+    <string name="holidays_empty_title">No holidays marked</string>
+    <string name="holidays_empty_body">Add a holiday date to skip class reminders and check-ins for that day.</string>
+    <string name="holidays_section_upcoming">Upcoming</string>
+    <string name="holidays_section_past">Past</string>
+    <string name="holidays_remove_cd">Remove holiday</string>
+    <string name="holidays_remove_title">Remove holiday?</string>
+    <string name="holidays_remove_body">Ended classes from %1$s will move to Pending without sending notifications.</string>
+    <string name="holidays_remove_confirm">Remove</string>
+
+    <!-- CSV export -->
+    <string name="export_title">Export data</string>
+    <string name="export_intro">Choose what to save as a CSV file on your device or cloud drive.</string>
+    <string name="export_records_title">Attendance records</string>
+    <string name="export_records_subtitle">All check-ins from your current semester with dates, subjects, weights, and answers.</string>
+    <string name="export_records_button">Export attendance records</string>
+    <string name="export_summary_title">Subject summary</string>
+    <string name="export_summary_subtitle">Current attendance percentages, skip or need counts, and bunk totals.</string>
+    <string name="export_summary_button">Export subject summary</string>
+    <string name="export_success">Exported %1$s.</string>
+    <string name="export_error">Could not save the file. Please try again.</string>
+
+    <!-- Semesters -->
+    <string name="semester_title">Semester</string>
+    <string name="semester_current_label">Current semester</string>
+    <string name="semester_started_on">Started on %1$s</string>
+    <string name="semester_date_range">%1$s \u2013 %2$s</string>
+    <string name="semester_start_new_button">Start a new semester</string>
+    <string name="semester_past_header">Archived semesters</string>
+    <string name="semester_past_empty">No archived semesters yet.</string>
+    <string name="semester_new_dialog_title">Start a new semester</string>
+    <string name="semester_name_label">Semester name</string>
+    <string name="semester_name_placeholder">e.g. Semester 2</string>
+    <string name="semester_copy_timetable">Copy my subjects and timetable (attendance starts fresh)</string>
+    <string name="semester_name_error_empty">Enter a semester name (for example, Semester 2).</string>
+    <string name="semester_name_error_too_long">Keep semester name under 40 characters.</string>
+    <string name="semester_confirm_title">Confirm new semester</string>
+    <string name="semester_confirm_body">%1$s will be archived. Existing attendance records stay in History and are no longer counted in Stats, Today, Pending, or current exports.</string>
+    <string name="semester_confirm_action">Start %1$s</string>
+    <string name="semester_started_feedback">Started %1$s.</string>
+
+    <!-- Delete my data -->
+    <string name="delete_data_title">Delete my data</string>
+    <string name="delete_data_warning_title">Permanently delete all local data?</string>
+    <string name="delete_data_explanation">This removes all subjects, timetable classes, attendance history, check-ins, events, holidays, semesters, settings, and notification logs stored on this phone.\n\n• This action cannot be undone.\n• CSV files you already exported remain saved where you put them.\n• Shown notifications from this app will be cleared.\n• No cloud copy exists in this version.</string>
+    <string name="delete_data_instruction">Type DELETE to confirm</string>
+    <string name="delete_data_field_label">Confirmation</string>
+    <string name="delete_data_field_placeholder">DELETE</string>
+    <string name="delete_data_confirm_button">Delete all data</string>
 
     <!-- Notifications & reliable reminders -->
     <string name="notification_checkin_title">Attendance check-in</string>

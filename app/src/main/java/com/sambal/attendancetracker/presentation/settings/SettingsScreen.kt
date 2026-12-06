@@ -58,12 +58,20 @@ private const val ZERO_INSET = 0
 
 const val TEST_TAG_SETTINGS_RELIABLE_REMINDERS = "settings_reliable_reminders"
 const val TEST_TAG_SETTINGS_ALLOW_NOTIFICATIONS = "settings_allow_notifications"
+const val TEST_TAG_SETTINGS_SEMESTER = "settings_semester"
+const val TEST_TAG_SETTINGS_HOLIDAYS = "settings_holidays"
+const val TEST_TAG_SETTINGS_EXPORT_DATA = "settings_export_data"
+const val TEST_TAG_SETTINGS_DELETE_DATA = "settings_delete_data"
 
 @Composable
 fun SettingsRoute(
     modifier: Modifier = Modifier,
     onOpenReliableReminders: () -> Unit = {},
     onOpenNotificationPermission: () -> Unit = {},
+    onOpenSemester: () -> Unit = {},
+    onOpenHolidays: () -> Unit = {},
+    onOpenExportData: () -> Unit = {},
+    onOpenDeleteData: () -> Unit = {},
     areNotificationsEnabled: (() -> Boolean)? = null,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
@@ -105,6 +113,10 @@ fun SettingsRoute(
         notificationsEnabled = notificationsEnabled,
         onOpenReliableReminders = onOpenReliableReminders,
         onOpenNotificationPermission = onOpenNotificationPermission,
+        onOpenSemester = onOpenSemester,
+        onOpenHolidays = onOpenHolidays,
+        onOpenExportData = onOpenExportData,
+        onOpenDeleteData = onOpenDeleteData,
         modifier = modifier,
     )
 }
@@ -124,6 +136,10 @@ fun SettingsScreen(
     notificationsEnabled: Boolean = true,
     onOpenReliableReminders: () -> Unit = {},
     onOpenNotificationPermission: () -> Unit = {},
+    onOpenSemester: () -> Unit = {},
+    onOpenHolidays: () -> Unit = {},
+    onOpenExportData: () -> Unit = {},
+    onOpenDeleteData: () -> Unit = {},
 ) {
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -226,11 +242,98 @@ fun SettingsScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.weight(1f))
+            Spacer(modifier = Modifier.height(SECTION_GAP))
+            HorizontalDivider()
+            Spacer(modifier = Modifier.height(SECTION_GAP))
+
+            Text(
+                text = stringResource(R.string.settings_schedule_section),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(modifier = Modifier.height(ITEM_GAP))
+            SettingsNavigationCard(
+                title = stringResource(R.string.settings_semester_title),
+                subtitle = stringResource(R.string.settings_semester_subtitle),
+                testTag = TEST_TAG_SETTINGS_SEMESTER,
+                onClick = onOpenSemester,
+            )
+            Spacer(modifier = Modifier.height(ITEM_GAP))
+            SettingsNavigationCard(
+                title = stringResource(R.string.settings_holidays_title),
+                subtitle = stringResource(R.string.settings_holidays_subtitle),
+                testTag = TEST_TAG_SETTINGS_HOLIDAYS,
+                onClick = onOpenHolidays,
+            )
+
+            Spacer(modifier = Modifier.height(SECTION_GAP))
+            HorizontalDivider()
+            Spacer(modifier = Modifier.height(SECTION_GAP))
+
+            Text(
+                text = stringResource(R.string.settings_data_section),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(modifier = Modifier.height(ITEM_GAP))
+            SettingsNavigationCard(
+                title = stringResource(R.string.settings_export_title),
+                subtitle = stringResource(R.string.settings_export_subtitle),
+                testTag = TEST_TAG_SETTINGS_EXPORT_DATA,
+                onClick = onOpenExportData,
+            )
+            Spacer(modifier = Modifier.height(ITEM_GAP))
+            SettingsNavigationCard(
+                title = stringResource(R.string.settings_delete_data_title),
+                subtitle = stringResource(R.string.settings_delete_data_subtitle),
+                testTag = TEST_TAG_SETTINGS_DELETE_DATA,
+                isDestructive = true,
+                onClick = onOpenDeleteData,
+            )
+
             Spacer(modifier = Modifier.height(SECTION_GAP))
 
             Text(
                 text = stringResource(R.string.settings_app_version, versionName),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsNavigationCard(
+    title: String,
+    subtitle: String,
+    testTag: String,
+    onClick: () -> Unit,
+    isDestructive: Boolean = false,
+) {
+    ElevatedCard(
+        onClick = onClick,
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = MIN_TOUCH_HEIGHT)
+                .testTag(testTag),
+    ) {
+        Column(
+            modifier = Modifier.padding(CARD_PADDING),
+            verticalArrangement = Arrangement.spacedBy(CARD_GAP),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color =
+                    if (isDestructive) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+            )
+            Text(
+                text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

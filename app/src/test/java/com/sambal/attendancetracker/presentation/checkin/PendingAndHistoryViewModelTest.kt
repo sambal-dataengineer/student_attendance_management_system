@@ -4,6 +4,8 @@ import com.sambal.attendancetracker.domain.model.Answer
 import com.sambal.attendancetracker.domain.model.CheckIn
 import com.sambal.attendancetracker.domain.model.CheckInStatus
 import com.sambal.attendancetracker.domain.model.EventType
+import com.sambal.attendancetracker.domain.model.Subject
+import com.sambal.attendancetracker.domain.model.SubjectWithBalance
 import com.sambal.attendancetracker.domain.schedule.CheckInNotificationCanceller
 import com.sambal.attendancetracker.domain.schedule.TimeRange
 import com.sambal.attendancetracker.domain.usecase.AnswerCheckIn
@@ -157,6 +159,49 @@ class PendingAndHistoryViewModelTest {
             eventJob.cancel()
         }
 
+    @Test
+    fun historyViewModel_showsSubjectNameForArchivedSemesterCheckIns() =
+        runTest(testDispatcher) {
+            subjectRepository.flow.value =
+                listOf(
+                    SubjectWithBalance(
+                        subject =
+                            Subject(
+                                id = "s-sem0",
+                                semesterId = "sem-0",
+                                name = "Algorithms",
+                                nameKey = "algorithms",
+                                updatedAt = Instant.EPOCH,
+                            ),
+                        openingBalance = null,
+                    ),
+                )
+            checkInRepository.checkInsFlow.value =
+                listOf(
+                    checkIn(
+                        id = "ci-sem0",
+                        subjectId = "s-sem0",
+                        localDate = LocalDate.of(2026, 4, 1),
+                        dueAt = nowInstant.minusSeconds(86_400),
+                        answer = Answer.ATTENDED,
+                        answeredAt = nowInstant.minusSeconds(3_600),
+                    ),
+                )
+
+            val viewModel = createHistoryViewModel()
+            val stateJob =
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect() }
+            advanceUntilIdle()
+
+            assertEquals(
+                "Algorithms",
+                viewModel.uiState.value.items
+                    .single()
+                    .subjectName,
+            )
+            stateJob.cancel()
+        }
+
     private fun seedHistoryItems() {
         subjectRepository.flow.value = listOf(testSubject("s1", "Maths"), testSubject("s2", "Physics"))
         checkInRepository.checkInsFlow.value =
@@ -183,7 +228,6 @@ class PendingAndHistoryViewModelTest {
     private fun createHistoryViewModel(): HistoryViewModel =
         HistoryViewModel(
             clock = clock,
-            semesterRepository = semesterRepository,
             subjectRepository = subjectRepository,
             observeCheckInHistory = ObserveCheckInHistory(checkInRepository),
             changeAnswer = ChangeAnswer(clock, checkInRepository, holidayRepository),

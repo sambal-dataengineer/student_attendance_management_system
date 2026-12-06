@@ -22,6 +22,7 @@ import java.time.LocalDate
 import java.util.UUID
 import javax.inject.Inject
 
+@Suppress("TooManyFunctions")
 class CheckInRepositoryImpl internal constructor(
     private val database: AttendanceDatabase,
     private val checkInDao: CheckInDao,
@@ -156,6 +157,9 @@ class CheckInRepositoryImpl internal constructor(
             updated.toDomain()
         }
 
+    override fun observeForSemester(semesterId: String): Flow<List<CheckIn>> =
+        checkInDao.observeForSemester(semesterId).map { entities -> entities.map { it.toDomain() } }
+
     override suspend fun updateStatus(
         checkInId: String,
         status: CheckInStatus,
@@ -176,4 +180,15 @@ class CheckInRepositoryImpl internal constructor(
             checkInDao.update(updated)
             updated.toDomain()
         }
+
+    override suspend fun suppressNotificationsForEndedOnDate(
+        date: LocalDate,
+        now: Instant,
+    ) {
+        checkInDao.suppressNotificationsForEndedOnDate(
+            localDate = date.toString(),
+            nowMillis = now.toEpochMilli(),
+            updatedAtMillis = now.toEpochMilli(),
+        )
+    }
 }

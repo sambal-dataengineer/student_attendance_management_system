@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.Flow
 import java.time.Instant
 import java.time.LocalDate
 
+@Suppress("TooManyFunctions")
 interface CheckInRepository {
     /** Observes all check-ins scheduled for [localDate] ordered by start time. */
     fun observeForDate(localDate: LocalDate): Flow<List<CheckIn>>
@@ -48,10 +49,22 @@ interface CheckInRepository {
         source: EventSource = EventSource.USER,
     ): CheckIn
 
+    /** Observes all check-ins in [semesterId] ordered by date ascending, then start time ascending. */
+    fun observeForSemester(semesterId: String): Flow<List<CheckIn>>
+
     /** Updates delivery status (e.g. SCHEDULED -> NOTIFIED or MISSED). */
     suspend fun updateStatus(
         checkInId: String,
         status: CheckInStatus,
         isLate: Boolean = false,
     ): CheckIn
+
+    /**
+     * Marks unanswered check-ins on [date] that have already ended (dueAt <= [now]) as
+     * notification-suppressed so E22 holiday removals surface in Pending without notifying.
+     */
+    suspend fun suppressNotificationsForEndedOnDate(
+        date: LocalDate,
+        now: Instant,
+    )
 }

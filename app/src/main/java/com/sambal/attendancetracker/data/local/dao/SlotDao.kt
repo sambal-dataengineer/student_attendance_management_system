@@ -21,7 +21,8 @@ interface SlotDao {
         """
         SELECT cs.* FROM class_slots cs
         INNER JOIN subjects s ON cs.subjectId = s.id
-        WHERE cs.archivedAt IS NULL AND s.archivedAt IS NULL
+        INNER JOIN semesters sem ON s.semesterId = sem.id
+        WHERE cs.archivedAt IS NULL AND s.archivedAt IS NULL AND sem.isCurrent = 1 AND sem.archivedAt IS NULL
         ORDER BY cs.weekday ASC, cs.startTime ASC
         """,
     )
@@ -31,7 +32,12 @@ interface SlotDao {
         """
         SELECT cs.* FROM class_slots cs
         INNER JOIN subjects s ON cs.subjectId = s.id
-        WHERE cs.weekday = :weekday AND cs.archivedAt IS NULL AND s.archivedAt IS NULL
+        INNER JOIN semesters sem ON s.semesterId = sem.id
+        WHERE cs.weekday = :weekday
+          AND cs.archivedAt IS NULL
+          AND s.archivedAt IS NULL
+          AND sem.isCurrent = 1
+          AND sem.archivedAt IS NULL
         ORDER BY cs.startTime ASC
         """,
     )
@@ -41,7 +47,12 @@ interface SlotDao {
         """
         SELECT cs.* FROM class_slots cs
         INNER JOIN subjects s ON cs.subjectId = s.id
-        WHERE cs.weekday = :weekday AND cs.archivedAt IS NULL AND s.archivedAt IS NULL
+        INNER JOIN semesters sem ON s.semesterId = sem.id
+        WHERE cs.weekday = :weekday
+          AND cs.archivedAt IS NULL
+          AND s.archivedAt IS NULL
+          AND sem.isCurrent = 1
+          AND sem.archivedAt IS NULL
         ORDER BY cs.startTime ASC
         """,
     )
@@ -52,7 +63,12 @@ interface SlotDao {
         SELECT cs.id AS id, s.name AS subjectName, cs.startTime AS startTime, cs.endTime AS endTime
         FROM class_slots cs
         INNER JOIN subjects s ON cs.subjectId = s.id
-        WHERE cs.weekday = :weekday AND cs.archivedAt IS NULL AND s.archivedAt IS NULL
+        INNER JOIN semesters sem ON s.semesterId = sem.id
+        WHERE cs.weekday = :weekday
+          AND cs.archivedAt IS NULL
+          AND s.archivedAt IS NULL
+          AND sem.isCurrent = 1
+          AND sem.archivedAt IS NULL
         ORDER BY cs.startTime ASC
         """,
     )
@@ -62,9 +78,12 @@ interface SlotDao {
         """
         SELECT COUNT(*) FROM class_slots cs
         INNER JOIN subjects s ON cs.subjectId = s.id
+        INNER JOIN semesters sem ON s.semesterId = sem.id
         WHERE cs.weekday = :weekday
           AND cs.archivedAt IS NULL
           AND s.archivedAt IS NULL
+          AND sem.isCurrent = 1
+          AND sem.archivedAt IS NULL
           AND (:excludeSlotId IS NULL OR cs.id != :excludeSlotId)
         """,
     )
@@ -77,10 +96,20 @@ interface SlotDao {
         """
         SELECT COUNT(*) FROM class_slots cs
         INNER JOIN subjects s ON cs.subjectId = s.id
-        WHERE cs.archivedAt IS NULL AND s.archivedAt IS NULL
+        INNER JOIN semesters sem ON s.semesterId = sem.id
+        WHERE cs.archivedAt IS NULL AND s.archivedAt IS NULL AND sem.isCurrent = 1 AND sem.archivedAt IS NULL
         """,
     )
     suspend fun countActiveTotal(): Int
+
+    @Query(
+        """
+        SELECT * FROM class_slots
+        WHERE subjectId = :subjectId AND archivedAt IS NULL
+        ORDER BY weekday ASC, startTime ASC
+        """,
+    )
+    suspend fun getActiveBySubjectId(subjectId: String): List<ClassSlotEntity>
 
     @Query("SELECT * FROM class_slots WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): ClassSlotEntity?

@@ -3,7 +3,6 @@ package com.sambal.attendancetracker.presentation.checkin
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.sambal.attendancetracker.domain.model.Answer
-import com.sambal.attendancetracker.domain.repository.SemesterRepository
 import com.sambal.attendancetracker.domain.repository.SubjectRepository
 import com.sambal.attendancetracker.domain.schedule.CheckInNotificationCanceller
 import com.sambal.attendancetracker.domain.schedule.TimeFormatter
@@ -13,15 +12,12 @@ import com.sambal.attendancetracker.domain.usecase.ObserveCheckInHistory
 import com.sambal.attendancetracker.domain.usecase.UndoLastAnswer
 import com.sambal.attendancetracker.domain.usecase.UndoResult
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -60,13 +56,11 @@ sealed interface HistoryEvent {
     data object ShowHolidayRejected : HistoryEvent
 }
 
-@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class HistoryViewModel
     @Inject
     constructor(
         private val clock: Clock,
-        semesterRepository: SemesterRepository,
         subjectRepository: SubjectRepository,
         observeCheckInHistory: ObserveCheckInHistory,
         private val changeAnswer: ChangeAnswer,
@@ -77,14 +71,7 @@ class HistoryViewModel
         private val eventsChannel = Channel<HistoryEvent>(Channel.BUFFERED)
         val events: Flow<HistoryEvent> = eventsChannel.receiveAsFlow()
 
-        private val subjectsFlow =
-            semesterRepository.observeCurrentSemester().flatMapLatest { semester ->
-                if (semester == null) {
-                    flowOf(emptyList())
-                } else {
-                    subjectRepository.observeAllSubjects(semester.id)
-                }
-            }
+        private val subjectsFlow = subjectRepository.observeAllSubjectsAcrossSemesters()
 
         private val subjectsMapFlow =
             combine(subjectsFlow, editingItemIdFlow) { subjects, editingId ->

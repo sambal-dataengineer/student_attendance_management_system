@@ -48,8 +48,10 @@ object DatabaseModule {
                 context = context,
                 klass = AttendanceDatabase::class.java,
                 name = AttendanceDatabase.DATABASE_NAME,
-            ).addMigrations(AttendanceDatabase.MIGRATION_1_2)
-            .build()
+            ).addMigrations(
+                AttendanceDatabase.MIGRATION_1_2,
+                AttendanceDatabase.MIGRATION_2_3,
+            ).build()
 
     @Provides
     fun provideSettingsDao(database: AttendanceDatabase): SettingsDao = database.settingsDao()

@@ -24,6 +24,7 @@ data class SubjectWithBalanceRow(
 )
 
 @Dao
+@Suppress("TooManyFunctions")
 interface SubjectDao {
     @Transaction
     @Query("SELECT * FROM subjects WHERE semesterId = :semesterId AND archivedAt IS NULL ORDER BY nameKey ASC")
@@ -32,6 +33,13 @@ interface SubjectDao {
     @Transaction
     @Query("SELECT * FROM subjects WHERE semesterId = :semesterId ORDER BY nameKey ASC")
     fun observeAllWithBalance(semesterId: String): Flow<List<SubjectWithBalanceRow>>
+
+    @Transaction
+    @Query("SELECT * FROM subjects ORDER BY nameKey ASC")
+    fun observeAllAcrossSemesters(): Flow<List<SubjectWithBalanceRow>>
+
+    @Query("SELECT * FROM subjects WHERE semesterId = :semesterId AND archivedAt IS NULL ORDER BY nameKey ASC")
+    suspend fun getActiveBySemester(semesterId: String): List<SubjectEntity>
 
     @Transaction
     @Query("SELECT * FROM subjects WHERE id = :subjectId LIMIT 1")

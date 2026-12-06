@@ -8,6 +8,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,7 +43,11 @@ import com.sambal.attendancetracker.presentation.onboarding.OnboardingViewModel
 import com.sambal.attendancetracker.presentation.onboarding.PeriodLengthScreen
 import com.sambal.attendancetracker.presentation.onboarding.TargetPercentScreen
 import com.sambal.attendancetracker.presentation.onboarding.WelcomeScreen
+import com.sambal.attendancetracker.presentation.settings.DeleteDataRoute
+import com.sambal.attendancetracker.presentation.settings.ExportDataRoute
+import com.sambal.attendancetracker.presentation.settings.HolidaysRoute
 import com.sambal.attendancetracker.presentation.settings.ReliableRemindersRoute
+import com.sambal.attendancetracker.presentation.settings.SemesterRoute
 import com.sambal.attendancetracker.presentation.settings.SettingsRoute
 import com.sambal.attendancetracker.presentation.stats.StatsRoute
 import com.sambal.attendancetracker.presentation.timetable.AddEditClassRoute
@@ -78,13 +83,14 @@ fun AttendanceAppRoot(
         TimetableRoute(onAddClass = add, onEditClass = edit)
     },
     statsTabContent: @Composable () -> Unit = { StatsRoute() },
-    settingsTabContent: @Composable (
-        onOpenReliableReminders: () -> Unit,
-        onOpenNotificationPermission: () -> Unit,
-    ) -> Unit = { onOpenReliableReminders, onOpenNotificationPermission ->
+    settingsTabContent: @Composable (SettingsNavActions) -> Unit = { actions ->
         SettingsRoute(
-            onOpenReliableReminders = onOpenReliableReminders,
-            onOpenNotificationPermission = onOpenNotificationPermission,
+            onOpenReliableReminders = actions.onOpenReliableReminders,
+            onOpenNotificationPermission = actions.onOpenNotificationPermission,
+            onOpenSemester = actions.onOpenSemester,
+            onOpenHolidays = actions.onOpenHolidays,
+            onOpenExportData = actions.onOpenExportData,
+            onOpenDeleteData = actions.onOpenDeleteData,
         )
     },
     pendingScreenContent: @Composable (() -> Unit) -> Unit = { onBack ->
@@ -101,6 +107,24 @@ fun AttendanceAppRoot(
     },
     reliableRemindersContent: @Composable (onNavigateBack: () -> Unit) -> Unit = { onBack ->
         ReliableRemindersRoute(onNavigateBack = onBack)
+    },
+    holidaysContent: @Composable (onNavigateBack: () -> Unit) -> Unit = { onBack ->
+        HolidaysRoute(onNavigateBack = onBack)
+    },
+    exportDataContent: @Composable (onNavigateBack: () -> Unit) -> Unit = { onBack ->
+        ExportDataRoute(onNavigateBack = onBack)
+    },
+    semesterContent: @Composable (onNavigateBack: () -> Unit) -> Unit = { onBack ->
+        SemesterRoute(onNavigateBack = onBack)
+    },
+    deleteDataContent: @Composable (
+        onNavigateBack: () -> Unit,
+        onResetToOnboarding: () -> Unit,
+    ) -> Unit = { onBack, onReset ->
+        DeleteDataRoute(
+            onNavigateBack = onBack,
+            onDeletedResetToOnboarding = onReset,
+        )
     },
 ) {
     val rootState by rootViewModel.uiState.collectAsStateWithLifecycle()
@@ -121,23 +145,30 @@ fun AttendanceAppRoot(
             }
         }
         is AppRootUiState.Ready -> {
-            AttendanceNavHost(
-                readyState = state,
-                openTodaySignal = openTodaySignal,
-                areNotificationsEnabled = resolvedNotificationsEnabled,
-                onboardingViewModelProvider = onboardingViewModelProvider,
-                onboardingTimetableViewModelProvider = onboardingTimetableViewModelProvider,
-                todayTabContent = todayTabContent,
-                timetableTabContent = timetableTabContent,
-                statsTabContent = statsTabContent,
-                settingsTabContent = settingsTabContent,
-                pendingScreenContent = pendingScreenContent,
-                historyScreenContent = historyScreenContent,
-                addEditClassContent = addEditClassContent,
-                notificationPermissionContent = notificationPermissionContent,
-                reliableRemindersContent = reliableRemindersContent,
-                modifier = modifier,
-            )
+            key(state.sessionId) {
+                AttendanceNavHost(
+                    readyState = state,
+                    onResetToOnboarding = rootViewModel::resetToOnboarding,
+                    openTodaySignal = openTodaySignal,
+                    areNotificationsEnabled = resolvedNotificationsEnabled,
+                    onboardingViewModelProvider = onboardingViewModelProvider,
+                    onboardingTimetableViewModelProvider = onboardingTimetableViewModelProvider,
+                    todayTabContent = todayTabContent,
+                    timetableTabContent = timetableTabContent,
+                    statsTabContent = statsTabContent,
+                    settingsTabContent = settingsTabContent,
+                    pendingScreenContent = pendingScreenContent,
+                    historyScreenContent = historyScreenContent,
+                    addEditClassContent = addEditClassContent,
+                    notificationPermissionContent = notificationPermissionContent,
+                    reliableRemindersContent = reliableRemindersContent,
+                    holidaysContent = holidaysContent,
+                    exportDataContent = exportDataContent,
+                    semesterContent = semesterContent,
+                    deleteDataContent = deleteDataContent,
+                    modifier = modifier,
+                )
+            }
         }
     }
 }
@@ -146,6 +177,7 @@ fun AttendanceAppRoot(
 fun AttendanceNavHost(
     readyState: AppRootUiState.Ready,
     modifier: Modifier = Modifier,
+    onResetToOnboarding: () -> Unit = {},
     openTodaySignal: Int = 0,
     areNotificationsEnabled: (() -> Boolean)? = null,
     onboardingViewModelProvider: @Composable (NavHostController, NavBackStackEntry) -> OnboardingViewModel =
@@ -170,13 +202,14 @@ fun AttendanceNavHost(
         TimetableRoute(onAddClass = add, onEditClass = edit)
     },
     statsTabContent: @Composable () -> Unit = { StatsRoute() },
-    settingsTabContent: @Composable (
-        onOpenReliableReminders: () -> Unit,
-        onOpenNotificationPermission: () -> Unit,
-    ) -> Unit = { onOpenReliableReminders, onOpenNotificationPermission ->
+    settingsTabContent: @Composable (SettingsNavActions) -> Unit = { actions ->
         SettingsRoute(
-            onOpenReliableReminders = onOpenReliableReminders,
-            onOpenNotificationPermission = onOpenNotificationPermission,
+            onOpenReliableReminders = actions.onOpenReliableReminders,
+            onOpenNotificationPermission = actions.onOpenNotificationPermission,
+            onOpenSemester = actions.onOpenSemester,
+            onOpenHolidays = actions.onOpenHolidays,
+            onOpenExportData = actions.onOpenExportData,
+            onOpenDeleteData = actions.onOpenDeleteData,
         )
     },
     pendingScreenContent: @Composable (() -> Unit) -> Unit = { onBack ->
@@ -193,6 +226,24 @@ fun AttendanceNavHost(
     },
     reliableRemindersContent: @Composable (onNavigateBack: () -> Unit) -> Unit = { onBack ->
         ReliableRemindersRoute(onNavigateBack = onBack)
+    },
+    holidaysContent: @Composable (onNavigateBack: () -> Unit) -> Unit = { onBack ->
+        HolidaysRoute(onNavigateBack = onBack)
+    },
+    exportDataContent: @Composable (onNavigateBack: () -> Unit) -> Unit = { onBack ->
+        ExportDataRoute(onNavigateBack = onBack)
+    },
+    semesterContent: @Composable (onNavigateBack: () -> Unit) -> Unit = { onBack ->
+        SemesterRoute(onNavigateBack = onBack)
+    },
+    deleteDataContent: @Composable (
+        onNavigateBack: () -> Unit,
+        onResetToOnboarding: () -> Unit,
+    ) -> Unit = { onBack, onReset ->
+        DeleteDataRoute(
+            onNavigateBack = onBack,
+            onDeletedResetToOnboarding = onReset,
+        )
     },
 ) {
     val navController = rememberNavController()
@@ -371,16 +422,41 @@ fun AttendanceNavHost(
         }
 
         composable(AppRoutes.MAIN_SHELL) {
-            val openReliableReminders = {
-                navController.navigate(AppRoutes.RELIABLE_REMINDERS) {
-                    launchSingleTop = true
-                }
-            }
-            val openNotificationPermission = {
-                navController.navigate(AppRoutes.notificationPermissionRoute(fromOnboarding = false)) {
-                    launchSingleTop = true
-                }
-            }
+            val settingsActions =
+                SettingsNavActions(
+                    onOpenReliableReminders = {
+                        navController.navigate(AppRoutes.RELIABLE_REMINDERS) {
+                            launchSingleTop = true
+                        }
+                    },
+                    onOpenNotificationPermission = {
+                        navController.navigate(
+                            AppRoutes.notificationPermissionRoute(fromOnboarding = false),
+                        ) {
+                            launchSingleTop = true
+                        }
+                    },
+                    onOpenSemester = {
+                        navController.navigate(AppRoutes.SETTINGS_SEMESTER) {
+                            launchSingleTop = true
+                        }
+                    },
+                    onOpenHolidays = {
+                        navController.navigate(AppRoutes.SETTINGS_HOLIDAYS) {
+                            launchSingleTop = true
+                        }
+                    },
+                    onOpenExportData = {
+                        navController.navigate(AppRoutes.SETTINGS_EXPORT) {
+                            launchSingleTop = true
+                        }
+                    },
+                    onOpenDeleteData = {
+                        navController.navigate(AppRoutes.SETTINGS_DELETE_DATA) {
+                            launchSingleTop = true
+                        }
+                    },
+                )
             MainShellScreen(
                 openTodaySignal = openTodaySignal,
                 onAddClass = { weekday ->
@@ -405,14 +481,16 @@ fun AttendanceNavHost(
                         launchSingleTop = true
                     }
                 },
-                onOpenReliableReminders = openReliableReminders,
-                onOpenNotificationPermission = openNotificationPermission,
+                onOpenReliableReminders = settingsActions.onOpenReliableReminders,
+                onOpenNotificationPermission = settingsActions.onOpenNotificationPermission,
+                onOpenSemester = settingsActions.onOpenSemester,
+                onOpenHolidays = settingsActions.onOpenHolidays,
+                onOpenExportData = settingsActions.onOpenExportData,
+                onOpenDeleteData = settingsActions.onOpenDeleteData,
                 todayTabContent = todayTabContent,
                 timetableTabContent = timetableTabContent,
                 statsTabContent = statsTabContent,
-                settingsTabContent = {
-                    settingsTabContent(openReliableReminders, openNotificationPermission)
-                },
+                settingsTabContent = { settingsTabContent(settingsActions) },
             )
         }
 
@@ -456,6 +534,25 @@ fun AttendanceNavHost(
 
         composable(AppRoutes.RELIABLE_REMINDERS) {
             reliableRemindersContent { navController.popBackStack() }
+        }
+
+        composable(AppRoutes.SETTINGS_HOLIDAYS) {
+            holidaysContent { navController.popBackStack() }
+        }
+
+        composable(AppRoutes.SETTINGS_EXPORT) {
+            exportDataContent { navController.popBackStack() }
+        }
+
+        composable(AppRoutes.SETTINGS_SEMESTER) {
+            semesterContent { navController.popBackStack() }
+        }
+
+        composable(AppRoutes.SETTINGS_DELETE_DATA) {
+            deleteDataContent(
+                { navController.popBackStack() },
+                onResetToOnboarding,
+            )
         }
 
         composable(

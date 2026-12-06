@@ -49,6 +49,7 @@ import com.sambal.attendancetracker.domain.usecase.AnswerCheckIn
 import com.sambal.attendancetracker.domain.usecase.CalculateWhatIf
 import com.sambal.attendancetracker.domain.usecase.ChangeAnswer
 import com.sambal.attendancetracker.domain.usecase.EnsureCheckIns
+import com.sambal.attendancetracker.domain.usecase.MarkHoliday
 import com.sambal.attendancetracker.domain.usecase.ObserveCheckInHistory
 import com.sambal.attendancetracker.domain.usecase.ObservePendingCheckIns
 import com.sambal.attendancetracker.domain.usecase.ObserveStats
@@ -606,6 +607,13 @@ class TimetableAndTodayUiTest {
                 ensureCheckIns = ensureCheckIns,
                 answerCheckIn = answerCheckIn,
                 undoLastAnswer = undoLastAnswer,
+                markHoliday =
+                    MarkHoliday(
+                        clock = mondayClock,
+                        holidayRepository = holidayRepository,
+                        notificationCanceller = {},
+                        alarmScheduler = {},
+                    ),
                 observePendingCheckIns = ObservePendingCheckIns(checkInRepository),
                 notificationCanceller = {},
                 alarmScheduler = {},
@@ -643,7 +651,6 @@ class TimetableAndTodayUiTest {
         val historyViewModel =
             HistoryViewModel(
                 clock = mondayClock,
-                semesterRepository = semesterRepository,
                 subjectRepository = subjectRepository,
                 observeCheckInHistory = ObserveCheckInHistory(checkInRepository),
                 changeAnswer = changeAnswer,
@@ -675,10 +682,14 @@ class TimetableAndTodayUiTest {
                         )
                     },
                     statsTabContent = { StatsRoute(viewModel = statsViewModel) },
-                    settingsTabContent = { openReliable, openPermission ->
+                    settingsTabContent = { actions ->
                         SettingsRoute(
-                            onOpenReliableReminders = openReliable,
-                            onOpenNotificationPermission = openPermission,
+                            onOpenReliableReminders = actions.onOpenReliableReminders,
+                            onOpenNotificationPermission = actions.onOpenNotificationPermission,
+                            onOpenSemester = actions.onOpenSemester,
+                            onOpenHolidays = actions.onOpenHolidays,
+                            onOpenExportData = actions.onOpenExportData,
+                            onOpenDeleteData = actions.onOpenDeleteData,
                             areNotificationsEnabled = { true },
                             viewModel = settingsViewModel,
                         )

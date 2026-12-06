@@ -448,7 +448,7 @@ class AttendanceDatabaseTest {
             val context = ApplicationProvider.getApplicationContext<Context>()
             try {
                 val originalUpdatedAt = 1_765_000_000_000L
-                val v1Helper = createV1OpenHelperFromExportedSchema(context, dbName)
+                val v1Helper = createOpenHelperFromExportedSchema(context, dbName, schemaVersion = 1)
                 v1Helper.writableDatabase.use { v1Db ->
                     v1Db.execSQL(
                         """
@@ -471,11 +471,11 @@ class AttendanceDatabaseTest {
                 }
                 v1Helper.close()
 
-                // Opening Room at v2 with MIGRATION_1_2 executes MIGRATION_1_2 and Room's generated v2 schema validation.
+                // Opening Room at v3 runs MIGRATION_1_2 and MIGRATION_2_3 and validates schema.
                 val roomDb =
                     Room
                         .databaseBuilder(context, AttendanceDatabase::class.java, dbName)
-                        .addMigrations(AttendanceDatabase.MIGRATION_1_2)
+                        .addMigrations(AttendanceDatabase.MIGRATION_1_2, AttendanceDatabase.MIGRATION_2_3)
                         .allowMainThreadQueries()
                         .build()
                 try {
@@ -518,11 +518,108 @@ class AttendanceDatabaseTest {
             }
         }
 
-    private fun createV1OpenHelperFromExportedSchema(
+    @Test
+    fun migration2To3_preservesCheckInsAndBackfillsNotificationSuppressedFalse() =
+        runTest {
+            val dbName = "migration_v2_v3_${UUID.randomUUID()}.db"
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            try {
+                val nowMs = 1_765_100_000_000L
+                val v2Helper = createOpenHelperFromExportedSchema(context, dbName, schemaVersion = 2)
+                v2Helper.writableDatabase.use { v2Db ->
+                    v2Db.execSQL(
+                        """
+                        INSERT INTO semesters (id, name, startedOn, endedOn, isCurrent, updatedAt, version, archivedAt)
+                        VALUES ('sem-1', 'Semester 1', '2026-08-01', NULL, 1, $nowMs, 1, NULL)
+                        """.trimIndent(),
+                    )
+                    v2Db.execSQL(
+                        """
+                        INSERT INTO subjects (id, semesterId, name, nameKey, archivedAt, updatedAt, version)
+                        VALUES ('sub-1', 'sem-1', 'Maths', 'maths', NULL, $nowMs, 1)
+                        """.trimIndent(),
+                    )
+                    v2Db.execSQL(
+                        """
+                        INSERT INTO check_ins (id, subjectId, slotId, localDate, startTime, endTime, weight, dueAt, status, answer, attendedPeriods, isLate, answeredAt, updatedAt, version)
+                        VALUES ('ci-1', 'sub-1', NULL, '2026-12-08', 540, 590, 1, $nowMs, 'NOTIFIED', NULL, 0, 0, NULL, $nowMs, 1)
+                        """.trimIndent(),
+                    )
+                }
+                v2Helper.close()
+
+                val roomDb =
+                    Room
+                        .databaseBuilder(context, AttendanceDatabase::class.java, dbName)
+                        .addMigrations(AttendanceDatabase.MIGRATION_1_2, AttendanceDatabase.MIGRATION_2_3)
+                        .allowMainThreadQueries()
+                        .build()
+                try {
+                    roomDb.openHelper.writableDatabase
+                        .query("SELECT answer, notificationSuppressed FROM check_ins WHERE id = 'ci-1'")
+                        .use { cursor ->
+                            assertTrue(cursor.moveToFirst())
+                            assertTrue(cursor.isNull(0))
+                            assertEquals(0, cursor.getInt(1))
+                        }
+
+                    val checkInRepoMigrated =
+                        CheckInRepositoryImpl(
+                            database = roomDb,
+                            checkInDao = roomDb.checkInDao(),
+                            attendanceEventDao = roomDb.attendanceEventDao(),
+                        )
+                    val loaded = checkInRepoMigrated.getById("ci-1")
+                    assertNotNull(loaded)
+                    assertFalse(loaded!!.notificationSuppressed)
+                } finally {
+                    roomDb.close()
+                }
+            } finally {
+                context.deleteDatabase(dbName)
+            }
+        }
+
+    @Test
+    fun startNewSemester_withCopy_copiesSubjectsAndSlotsWithoutOpeningBalances_andIsolatesCurrentSlots() =
+        runTest {
+            val sem1 = semesterRepo.getOrCreateCurrentSemester()
+            val maths = subjectRepo.createSubject(sem1.id, "Maths", openingAttended = 18, openingTotal = 22).subject
+            val archived = subjectRepo.createSubject(sem1.id, "Old Lab").subject
+            subjectRepo.archiveSubject(archived.id)
+            slotRepo.createSlot(maths.id, weekday = 0, TimeRange(LocalTime.of(9, 0), LocalTime.of(9, 50)), weight = 1)
+
+            val createdAt = Instant.parse("2026-12-10T05:00:00Z")
+            val sem2 =
+                semesterRepo.startNewSemester(
+                    name = "Semester 2",
+                    startedOn = LocalDate.of(2026, 12, 10),
+                    copyTimetable = true,
+                    createdAt = createdAt,
+                )
+
+            assertTrue(sem2.isCurrent)
+            val sem2Subjects = subjectRepo.observeActiveSubjects(sem2.id).first()
+            assertEquals(1, sem2Subjects.size)
+            assertEquals("Maths", sem2Subjects.single().subject.name)
+            assertNull(sem2Subjects.single().openingBalance)
+
+            val currentSlots = slotRepo.observeActiveSlots().first()
+            assertEquals(1, currentSlots.size)
+            assertEquals(sem2Subjects.single().subject.id, currentSlots.single().subjectId)
+            assertEquals(createdAt, currentSlots.single().createdAt)
+
+            // Past semester subject remains queryable across semesters for History display.
+            val allSubjects = subjectRepo.observeAllSubjectsAcrossSemesters().first()
+            assertEquals(3, allSubjects.size)
+        }
+
+    private fun createOpenHelperFromExportedSchema(
         context: Context,
         dbName: String,
+        schemaVersion: Int,
     ): SupportSQLiteOpenHelper {
-        val schemaPath = "${AttendanceDatabase::class.java.canonicalName}/1.json"
+        val schemaPath = "${AttendanceDatabase::class.java.canonicalName}/$schemaVersion.json"
         val schemaJson =
             InstrumentationRegistry
                 .getInstrumentation()

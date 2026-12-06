@@ -42,6 +42,7 @@ data class CheckInEntity(
     val answer: String?,
     val attendedPeriods: Int,
     val isLate: Boolean,
+    val notificationSuppressed: Boolean = false,
     val answeredAt: Long?,
     val updatedAt: Long,
     val version: Int,

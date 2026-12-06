@@ -89,19 +89,122 @@ internal class FakeSemesterRepository(
             isCurrent = true,
             updatedAt = Instant.EPOCH,
         ),
+    private val subjectRepository: FakeSubjectRepository? = null,
+    private val slotRepository: FakeSlotRepository? = null,
 ) : SemesterRepository {
     val flow = MutableStateFlow(initial)
+    val allFlow = MutableStateFlow(listOfNotNull(initial))
 
     override fun observeCurrentSemester(): Flow<Semester?> = flow
 
-    override fun observeActiveSemesters(): Flow<List<Semester>> = flow.map { listOfNotNull(it) }
+    override fun observeActiveSemesters(): Flow<List<Semester>> =
+        allFlow.map { list ->
+            list
+                .filter { it.archivedAt == null }
+                .sortedWith(compareByDescending<Semester> { it.startedOn }.thenByDescending { it.updatedAt })
+        }
 
     override suspend fun getOrCreateCurrentSemester(): Semester = flow.value!!
 
     override suspend fun startNewSemester(
         name: String,
         startedOn: LocalDate,
-    ): Semester = flow.value!!
+    ): Semester =
+        startNewSemester(
+            name = name,
+            startedOn = startedOn,
+            copyTimetable = false,
+            createdAt = Instant.now(),
+        )
+
+    override suspend fun startNewSemester(
+        name: String,
+        startedOn: LocalDate,
+        copyTimetable: Boolean,
+        createdAt: Instant,
+    ): Semester {
+        val previous = flow.value
+        val updatedOld =
+            previous?.let {
+                it.copy(
+                    endedOn = it.endedOn ?: startedOn,
+                    isCurrent = false,
+                    updatedAt = createdAt,
+                    version = it.version + 1,
+                )
+            }
+        val created =
+            Semester(
+                id = UUID.randomUUID().toString(),
+                name = name,
+                startedOn = startedOn,
+                endedOn = null,
+                isCurrent = true,
+                updatedAt = createdAt,
+                version = 1,
+            )
+        allFlow.value =
+            allFlow.value.map { existing ->
+                if (existing.id == updatedOld?.id) updatedOld else existing.copy(isCurrent = false)
+            } + created
+        flow.value = created
+
+        if (copyTimetable && previous != null && subjectRepository != null) {
+            copyTimetableIntoSemester(
+                previousSemesterId = previous.id,
+                newSemesterId = created.id,
+                createdAt = createdAt,
+                subjectRepository = subjectRepository,
+            )
+        }
+        return created
+    }
+
+    private fun copyTimetableIntoSemester(
+        previousSemesterId: String,
+        newSemesterId: String,
+        createdAt: Instant,
+        subjectRepository: FakeSubjectRepository,
+    ) {
+        val oldSubjects =
+            subjectRepository.flow.value.filter {
+                it.subject.semesterId == previousSemesterId && it.subject.archivedAt == null
+            }
+        val copiedSubjects = mutableListOf<SubjectWithBalance>()
+        val copiedSlots = mutableListOf<ClassSlot>()
+        for (item in oldSubjects) {
+            val newSubId = UUID.randomUUID().toString()
+            copiedSubjects.add(
+                SubjectWithBalance(
+                    subject =
+                        item.subject.copy(
+                            id = newSubId,
+                            semesterId = newSemesterId,
+                            updatedAt = createdAt,
+                            version = 1,
+                        ),
+                    openingBalance = null,
+                ),
+            )
+            slotRepository
+                ?.flow
+                ?.value
+                ?.filter { it.subjectId == item.subject.id && it.archivedAt == null }
+                ?.forEach { slot ->
+                    copiedSlots.add(
+                        slot.copy(
+                            id = UUID.randomUUID().toString(),
+                            subjectId = newSubId,
+                            createdAt = createdAt,
+                            updatedAt = createdAt,
+                            version = 1,
+                        ),
+                    )
+                }
+        }
+        subjectRepository.flow.value += copiedSubjects
+        slotRepository?.let { it.flow.value += copiedSlots }
+    }
 
     override suspend fun archiveSemester(semesterId: String) = Unit
 }
@@ -116,6 +219,8 @@ internal class FakeSubjectRepository : SubjectRepository {
 
     override fun observeAllSubjects(semesterId: String): Flow<List<SubjectWithBalance>> =
         flow.map { list -> list.filter { it.subject.semesterId == semesterId } }
+
+    override fun observeAllSubjectsAcrossSemesters(): Flow<List<SubjectWithBalance>> = flow
 
     override fun observeSubject(subjectId: String): Flow<SubjectWithBalance?> =
         flow.map { list -> list.firstOrNull { it.subject.id == subjectId } }
@@ -174,7 +279,9 @@ internal class FakeSlotRepository : SlotRepository {
     }
 }
 
-internal class FakeHolidayRepository : HolidayRepository {
+internal class FakeHolidayRepository(
+    private val checkInRepository: FakeCheckInRepository? = null,
+) : HolidayRepository {
     val flow = MutableStateFlow<List<Holiday>>(emptyList())
 
     override fun observeAll(): Flow<List<Holiday>> = flow
@@ -185,12 +292,60 @@ internal class FakeHolidayRepository : HolidayRepository {
         val existing = flow.value.firstOrNull { it.holidayDate == date }
         if (existing != null) return existing
         val created = Holiday(UUID.randomUUID().toString(), date, Instant.EPOCH)
-        flow.value = flow.value + created
+        flow.value = (flow.value + created).sortedBy { it.holidayDate }
         return created
     }
 
     override suspend fun removeHoliday(date: LocalDate) {
         flow.value = flow.value.filterNot { it.holidayDate == date }
+    }
+
+    override suspend fun markHolidayDate(
+        date: LocalDate,
+        now: Instant,
+    ): com.sambal.attendancetracker.domain.repository.MarkHolidayPersistenceResult {
+        val existing = flow.value.firstOrNull { it.holidayDate == date }
+        val holiday =
+            existing ?: Holiday(UUID.randomUUID().toString(), date, now).also { created ->
+                flow.value = (flow.value + created).sortedBy { it.holidayDate }
+            }
+        val resolvedIds = mutableListOf<String>()
+        if (checkInRepository != null) {
+            val targets = checkInRepository.checkInsFlow.value.filter { it.localDate == date && it.answer == null }
+            for (target in targets) {
+                checkInRepository.answerCheckIn(
+                    checkInId = target.id,
+                    answer = Answer.HOLIDAY,
+                    source = EventSource.SYSTEM,
+                    answeredAt = now,
+                )
+                resolvedIds.add(target.id)
+            }
+        }
+        return com.sambal.attendancetracker.domain.repository.MarkHolidayPersistenceResult(
+            holiday = holiday,
+            newlyMarked = existing == null,
+            resolvedCheckInIds = resolvedIds,
+        )
+    }
+
+    override suspend fun removeHolidayDate(
+        date: LocalDate,
+        now: Instant,
+    ): Int {
+        removeHoliday(date)
+        var reopened = 0
+        if (checkInRepository != null) {
+            val targets =
+                checkInRepository.checkInsFlow.value.filter {
+                    it.localDate == date && it.answer == Answer.HOLIDAY
+                }
+            for (target in targets) {
+                checkInRepository.undoHolidaySilently(target.id, now)
+                reopened++
+            }
+        }
+        return reopened
     }
 }
 
@@ -368,6 +523,53 @@ internal class FakeCheckInRepository(
         return updated
     }
 
+    fun undoHolidaySilently(
+        checkInId: String,
+        now: Instant,
+    ): CheckIn {
+        val existing = checkInsFlow.value.first { it.id == checkInId }
+        val updated =
+            existing.copy(
+                answer = null,
+                attendedPeriods = 0,
+                answeredAt = null,
+                notificationSuppressed = true,
+                updatedAt = now,
+                version = existing.version + 1,
+            )
+        checkInsFlow.value = checkInsFlow.value.map { if (it.id == checkInId) updated else it }
+        eventsFlow.value =
+            listOf(
+                AttendanceEvent(
+                    id = UUID.randomUUID().toString(),
+                    checkInId = checkInId,
+                    eventType = EventType.UNDONE,
+                    oldAnswer = Answer.HOLIDAY,
+                    newAnswer = null,
+                    oldAttended = existing.attendedPeriods,
+                    newAttended = null,
+                    source = EventSource.SYSTEM,
+                    createdAt = now,
+                ),
+            ) + eventsFlow.value
+        return updated
+    }
+
+    override fun observeForSemester(semesterId: String): Flow<List<CheckIn>> =
+        checkInsFlow.map { list ->
+            val subjectIds =
+                subjectRepository
+                    ?.flow
+                    ?.value
+                    ?.filter { it.subject.semesterId == semesterId }
+                    ?.map { it.subject.id }
+                    ?.toSet()
+                    .orEmpty()
+            list
+                .filter { it.subjectId in subjectIds }
+                .sortedWith(compareBy<CheckIn> { it.localDate }.thenBy { it.timeRange.start })
+        }
+
     override suspend fun updateStatus(
         checkInId: String,
         status: CheckInStatus,
@@ -377,6 +579,20 @@ internal class FakeCheckInRepository(
         val updated = existing.copy(status = status, isLate = isLate, version = existing.version + 1)
         checkInsFlow.value = checkInsFlow.value.map { if (it.id == checkInId) updated else it }
         return updated
+    }
+
+    override suspend fun suppressNotificationsForEndedOnDate(
+        date: LocalDate,
+        now: Instant,
+    ) {
+        checkInsFlow.value =
+            checkInsFlow.value.map { checkIn ->
+                if (checkIn.localDate == date && checkIn.answer == null && !checkIn.dueAt.isAfter(now)) {
+                    checkIn.copy(notificationSuppressed = true, updatedAt = now, version = checkIn.version + 1)
+                } else {
+                    checkIn
+                }
+            }
     }
 
     override suspend fun insert(event: AttendanceEvent) {

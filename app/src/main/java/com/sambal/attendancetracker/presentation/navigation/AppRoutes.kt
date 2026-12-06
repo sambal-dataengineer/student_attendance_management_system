@@ -31,6 +31,10 @@ object AppRoutes {
     const val NOTIFICATION_PERMISSION =
         "notifications/permission?$ARG_FROM_ONBOARDING={$ARG_FROM_ONBOARDING}"
     const val RELIABLE_REMINDERS = "settings/reliable_reminders"
+    const val SETTINGS_HOLIDAYS = "settings/holidays"
+    const val SETTINGS_EXPORT = "settings/export"
+    const val SETTINGS_SEMESTER = "settings/semester"
+    const val SETTINGS_DELETE_DATA = "settings/delete_data"
 
     fun notificationPermissionRoute(fromOnboarding: Boolean): String =
         "notifications/permission?$ARG_FROM_ONBOARDING=$fromOnboarding"
@@ -62,3 +66,12 @@ fun OnboardingStep.toRoute(): String =
         OnboardingStep.OPENING_COUNTS -> AppRoutes.ONBOARDING_OPENING_COUNTS
         OnboardingStep.ALL_SET -> AppRoutes.ONBOARDING_ALL_SET
     }
+
+data class SettingsNavActions(
+    val onOpenReliableReminders: () -> Unit = {},
+    val onOpenNotificationPermission: () -> Unit = {},
+    val onOpenSemester: () -> Unit = {},
+    val onOpenHolidays: () -> Unit = {},
+    val onOpenExportData: () -> Unit = {},
+    val onOpenDeleteData: () -> Unit = {},
+)

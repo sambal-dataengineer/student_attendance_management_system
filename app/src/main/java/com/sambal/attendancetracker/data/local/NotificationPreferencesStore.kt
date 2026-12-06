@@ -26,6 +26,12 @@ class NotificationPreferencesStore
             }
         }
 
+        suspend fun clear() {
+            dataStore.edit { preferences ->
+                preferences.remove(KEY_HAS_PROMPTED_PERMISSION)
+            }
+        }
+
         private companion object {
             val KEY_HAS_PROMPTED_PERMISSION = booleanPreferencesKey("has_prompted_notification_permission")
         }

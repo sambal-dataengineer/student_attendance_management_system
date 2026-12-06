@@ -25,6 +25,7 @@ import javax.inject.Inject
 private const val MAX_ACTIVE_SUBJECTS_PER_SEMESTER = 30
 private const val MAX_SUBJECT_NAME_LENGTH = 40
 
+@Suppress("TooManyFunctions")
 class SubjectRepositoryImpl
     @Inject
     constructor(
@@ -38,6 +39,9 @@ class SubjectRepositoryImpl
 
         override fun observeAllSubjects(semesterId: String): Flow<List<SubjectWithBalance>> =
             subjectDao.observeAllWithBalance(semesterId).map { rows -> rows.map { it.toDomain() } }
+
+        override fun observeAllSubjectsAcrossSemesters(): Flow<List<SubjectWithBalance>> =
+            subjectDao.observeAllAcrossSemesters().map { rows -> rows.map { it.toDomain() } }
 
         override fun observeSubject(subjectId: String): Flow<SubjectWithBalance?> =
             subjectDao.observeWithBalance(subjectId).map { row -> row?.toDomain() }

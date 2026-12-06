@@ -4,6 +4,7 @@ import com.sambal.attendancetracker.domain.model.OpeningBalance
 import com.sambal.attendancetracker.domain.model.Subject
 import com.sambal.attendancetracker.domain.model.SubjectWithBalance
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 interface SubjectRepository {
     /** Observes active subjects in [semesterId] paired with any opening balances. */
@@ -11,6 +12,9 @@ interface SubjectRepository {
 
     /** Observes all subjects (including archived) in [semesterId] for historical display labels. */
     fun observeAllSubjects(semesterId: String): Flow<List<SubjectWithBalance>> = observeActiveSubjects(semesterId)
+
+    /** Observes all subjects across all semesters for History display labels. */
+    fun observeAllSubjectsAcrossSemesters(): Flow<List<SubjectWithBalance>> = flowOf(emptyList())
 
     /** Observes one subject and its opening balance by [subjectId]. */
     fun observeSubject(subjectId: String): Flow<SubjectWithBalance?>

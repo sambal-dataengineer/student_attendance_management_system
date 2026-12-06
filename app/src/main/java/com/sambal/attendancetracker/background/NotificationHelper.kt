@@ -206,6 +206,10 @@ class NotificationHelper
             notificationManager?.cancel(notificationIdForCheckIn(checkInId))
         }
 
+        override fun cancelAll() {
+            notificationManager?.cancelAll()
+        }
+
         private fun todayContentPendingIntent(checkInId: String): PendingIntent =
             PendingIntent.getActivity(
                 context,

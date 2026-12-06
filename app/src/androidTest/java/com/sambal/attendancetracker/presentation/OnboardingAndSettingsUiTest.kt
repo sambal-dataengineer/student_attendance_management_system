@@ -35,6 +35,7 @@ import com.sambal.attendancetracker.domain.schedule.AppTime
 import com.sambal.attendancetracker.domain.usecase.AnswerCheckIn
 import com.sambal.attendancetracker.domain.usecase.CalculateWhatIf
 import com.sambal.attendancetracker.domain.usecase.EnsureCheckIns
+import com.sambal.attendancetracker.domain.usecase.MarkHoliday
 import com.sambal.attendancetracker.domain.usecase.ObservePendingCheckIns
 import com.sambal.attendancetracker.domain.usecase.ObserveStats
 import com.sambal.attendancetracker.domain.usecase.UndoLastAnswer
@@ -291,6 +292,13 @@ class OnboardingAndSettingsUiTest {
                     ),
                 answerCheckIn = AnswerCheckIn(fixedClock, checkInRepository, holidayRepository),
                 undoLastAnswer = UndoLastAnswer(fixedClock, checkInRepository),
+                markHoliday =
+                    MarkHoliday(
+                        clock = fixedClock,
+                        holidayRepository = holidayRepository,
+                        notificationCanceller = {},
+                        alarmScheduler = {},
+                    ),
                 observePendingCheckIns = ObservePendingCheckIns(checkInRepository),
                 notificationCanceller = {},
                 alarmScheduler = {},
@@ -340,10 +348,14 @@ class OnboardingAndSettingsUiTest {
                         )
                     },
                     statsTabContent = { StatsRoute(viewModel = statsViewModel) },
-                    settingsTabContent = { openReliable, openPermission ->
+                    settingsTabContent = { actions ->
                         SettingsRoute(
-                            onOpenReliableReminders = openReliable,
-                            onOpenNotificationPermission = openPermission,
+                            onOpenReliableReminders = actions.onOpenReliableReminders,
+                            onOpenNotificationPermission = actions.onOpenNotificationPermission,
+                            onOpenSemester = actions.onOpenSemester,
+                            onOpenHolidays = actions.onOpenHolidays,
+                            onOpenExportData = actions.onOpenExportData,
+                            onOpenDeleteData = actions.onOpenDeleteData,
                             areNotificationsEnabled = areNotificationsEnabled,
                             viewModel = settingsViewModel,
                         )

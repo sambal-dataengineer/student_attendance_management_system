@@ -81,6 +81,10 @@ fun MainShellScreen(
     onOpenHistory: () -> Unit = {},
     onOpenReliableReminders: () -> Unit = {},
     onOpenNotificationPermission: () -> Unit = {},
+    onOpenSemester: () -> Unit = {},
+    onOpenHolidays: () -> Unit = {},
+    onOpenExportData: () -> Unit = {},
+    onOpenDeleteData: () -> Unit = {},
     todayTabContent: @Composable (
         onOpenPending: () -> Unit,
         onOpenHistory: () -> Unit,
@@ -104,6 +108,10 @@ fun MainShellScreen(
         SettingsRoute(
             onOpenReliableReminders = onOpenReliableReminders,
             onOpenNotificationPermission = onOpenNotificationPermission,
+            onOpenSemester = onOpenSemester,
+            onOpenHolidays = onOpenHolidays,
+            onOpenExportData = onOpenExportData,
+            onOpenDeleteData = onOpenDeleteData,
         )
     },
 ) {

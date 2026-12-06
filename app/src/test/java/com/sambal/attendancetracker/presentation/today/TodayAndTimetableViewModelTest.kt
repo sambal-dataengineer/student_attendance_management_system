@@ -11,6 +11,7 @@ import com.sambal.attendancetracker.domain.schedule.AppTime
 import com.sambal.attendancetracker.domain.schedule.CheckInNotificationCanceller
 import com.sambal.attendancetracker.domain.usecase.AnswerCheckIn
 import com.sambal.attendancetracker.domain.usecase.EnsureCheckIns
+import com.sambal.attendancetracker.domain.usecase.MarkHoliday
 import com.sambal.attendancetracker.domain.usecase.ObservePendingCheckIns
 import com.sambal.attendancetracker.domain.usecase.UndoLastAnswer
 import com.sambal.attendancetracker.presentation.timetable.TimetableViewModel
@@ -65,8 +66,8 @@ class TodayAndTimetableViewModelTest {
         semesterRepository = FakeSemesterRepository()
         subjectRepository = FakeSubjectRepository()
         slotRepository = FakeSlotRepository()
-        holidayRepository = FakeHolidayRepository()
         checkInRepository = FakeCheckInRepository(subjectRepository)
+        holidayRepository = FakeHolidayRepository(checkInRepository)
     }
 
     @After
@@ -343,6 +344,13 @@ class TodayAndTimetableViewModelTest {
                     clock = mutableClock,
                     checkInRepository = checkInRepository,
                 ),
+            markHoliday =
+                MarkHoliday(
+                    clock = mutableClock,
+                    holidayRepository = holidayRepository,
+                    notificationCanceller = CheckInNotificationCanceller { cancelledCheckInIds.add(it) },
+                    alarmScheduler = AlarmScheduler { alarmRescheduleCount += 1 },
+                ),
             observePendingCheckIns =
                 ObservePendingCheckIns(
                     checkInRepository = checkInRepository,
@@ -350,4 +358,38 @@ class TodayAndTimetableViewModelTest {
             notificationCanceller = CheckInNotificationCanceller { cancelledCheckInIds.add(it) },
             alarmScheduler = AlarmScheduler { alarmRescheduleCount += 1 },
         )
+
+    @Test
+    fun todayViewModel_markTodayAsHoliday_updatesHolidayBannerAndClassStatus() =
+        runTest(testDispatcher) {
+            seedTuesdayEndedAndUpcomingSlots()
+            val viewModel = createTodayViewModel()
+            val collectJob =
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect() }
+
+            viewModel.events.test {
+                advanceUntilIdle()
+                assertFalse(viewModel.uiState.value.isHolidayToday)
+
+                viewModel.onMarkTodayAsHoliday()
+                advanceUntilIdle()
+
+                assertEquals(
+                    TodayEvent.ShowHolidayMarked(
+                        date = LocalDate.of(2026, 12, 8),
+                        alreadyMarked = false,
+                    ),
+                    awaitItem(),
+                )
+                assertTrue(viewModel.uiState.value.isHolidayToday)
+                assertEquals(0, viewModel.uiState.value.pendingCount)
+                assertTrue(
+                    viewModel.uiState.value.classes
+                        .all { it.statusKind == TodayClassStatus.HOLIDAY },
+                )
+                assertTrue(alarmRescheduleCount >= 1)
+                cancelAndIgnoreRemainingEvents()
+            }
+            collectJob.cancel()
+        }
 }

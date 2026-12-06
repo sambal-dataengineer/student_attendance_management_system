@@ -2,13 +2,21 @@ package com.sambal.attendancetracker.data.repository
 
 import androidx.room.withTransaction
 import com.sambal.attendancetracker.data.local.AttendanceDatabase
+import com.sambal.attendancetracker.data.local.dao.AttendanceEventDao
+import com.sambal.attendancetracker.data.local.dao.CheckInDao
 import com.sambal.attendancetracker.data.local.dao.HolidayDao
+import com.sambal.attendancetracker.data.local.entity.AttendanceEventEntity
 import com.sambal.attendancetracker.data.local.entity.HolidayEntity
 import com.sambal.attendancetracker.data.local.mapper.toDomain
+import com.sambal.attendancetracker.domain.model.Answer
+import com.sambal.attendancetracker.domain.model.EventSource
+import com.sambal.attendancetracker.domain.model.EventType
 import com.sambal.attendancetracker.domain.model.Holiday
 import com.sambal.attendancetracker.domain.repository.HolidayRepository
+import com.sambal.attendancetracker.domain.repository.MarkHolidayPersistenceResult
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
 import javax.inject.Inject
@@ -18,7 +26,19 @@ class HolidayRepositoryImpl
     constructor(
         private val database: AttendanceDatabase,
         private val holidayDao: HolidayDao,
+        private val checkInDao: CheckInDao,
+        private val attendanceEventDao: AttendanceEventDao,
     ) : HolidayRepository {
+        constructor(
+            database: AttendanceDatabase,
+            holidayDao: HolidayDao,
+        ) : this(
+            database = database,
+            holidayDao = holidayDao,
+            checkInDao = database.checkInDao(),
+            attendanceEventDao = database.attendanceEventDao(),
+        )
+
         override fun observeAll(): Flow<List<Holiday>> =
             holidayDao.observeAll().map { entities -> entities.map { it.toDomain() } }
 
@@ -48,4 +68,104 @@ class HolidayRepositoryImpl
         override suspend fun removeHoliday(date: LocalDate) {
             holidayDao.deleteByDate(date.toString())
         }
+
+        override suspend fun markHolidayDate(
+            date: LocalDate,
+            now: Instant,
+        ): MarkHolidayPersistenceResult =
+            database.withTransaction {
+                val dateKey = date.toString()
+                val nowMillis = now.toEpochMilli()
+                val existing = holidayDao.getByDate(dateKey)
+                val holiday =
+                    if (existing != null) {
+                        existing
+                    } else {
+                        val created =
+                            HolidayEntity(
+                                id = UUID.randomUUID().toString(),
+                                holidayDate = dateKey,
+                                createdAt = nowMillis,
+                                updatedAt = nowMillis,
+                                version = 1,
+                            )
+                        holidayDao.insertIgnore(created)
+                        holidayDao.getByDate(dateKey) ?: created
+                    }
+
+                val unansweredOnDate = checkInDao.getForDate(dateKey).filter { it.answer == null }
+                val resolvedIds = mutableListOf<String>()
+                for (checkIn in unansweredOnDate) {
+                    checkInDao.update(
+                        checkIn.copy(
+                            answer = Answer.HOLIDAY.name,
+                            attendedPeriods = 0,
+                            answeredAt = nowMillis,
+                            updatedAt = nowMillis,
+                            version = checkIn.version + 1,
+                        ),
+                    )
+                    attendanceEventDao.insert(
+                        AttendanceEventEntity(
+                            id = UUID.randomUUID().toString(),
+                            checkInId = checkIn.id,
+                            eventType = EventType.HOLIDAY_APPLIED.name,
+                            oldAnswer = null,
+                            newAnswer = Answer.HOLIDAY.name,
+                            oldAttended = null,
+                            newAttended = 0,
+                            source = EventSource.SYSTEM.name,
+                            createdAt = nowMillis,
+                        ),
+                    )
+                    resolvedIds.add(checkIn.id)
+                }
+
+                MarkHolidayPersistenceResult(
+                    holiday = holiday.toDomain(),
+                    newlyMarked = existing == null,
+                    resolvedCheckInIds = resolvedIds,
+                )
+            }
+
+        override suspend fun removeHolidayDate(
+            date: LocalDate,
+            now: Instant,
+        ): Int =
+            database.withTransaction {
+                val dateKey = date.toString()
+                val nowMillis = now.toEpochMilli()
+                holidayDao.deleteByDate(dateKey)
+
+                val holidayCheckIns =
+                    checkInDao
+                        .getForDate(dateKey)
+                        .filter { it.answer == Answer.HOLIDAY.name }
+                for (checkIn in holidayCheckIns) {
+                    checkInDao.update(
+                        checkIn.copy(
+                            answer = null,
+                            attendedPeriods = 0,
+                            answeredAt = null,
+                            notificationSuppressed = true,
+                            updatedAt = nowMillis,
+                            version = checkIn.version + 1,
+                        ),
+                    )
+                    attendanceEventDao.insert(
+                        AttendanceEventEntity(
+                            id = UUID.randomUUID().toString(),
+                            checkInId = checkIn.id,
+                            eventType = EventType.UNDONE.name,
+                            oldAnswer = Answer.HOLIDAY.name,
+                            newAnswer = null,
+                            oldAttended = checkIn.attendedPeriods,
+                            newAttended = null,
+                            source = EventSource.SYSTEM.name,
+                            createdAt = nowMillis,
+                        ),
+                    )
+                }
+                holidayCheckIns.size
+            }
     }

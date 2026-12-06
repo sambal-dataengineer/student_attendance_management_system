@@ -15,18 +15,38 @@ data class SubjectAttendanceRaw(
 )
 
 @Dao
+@Suppress("TooManyFunctions")
 interface CheckInDao {
     @Query("SELECT * FROM check_ins WHERE localDate = :localDate ORDER BY startTime ASC")
     fun observeForDate(localDate: String): Flow<List<CheckInEntity>>
 
+    @Query("SELECT * FROM check_ins WHERE localDate = :localDate ORDER BY startTime ASC")
+    suspend fun getForDate(localDate: String): List<CheckInEntity>
+
     @Query(
         """
-        SELECT * FROM check_ins
-        WHERE answer IS NULL AND status IN ('NOTIFIED', 'MISSED') AND dueAt >= :minDueAtMillis
-        ORDER BY dueAt DESC
+        SELECT c.* FROM check_ins c
+        INNER JOIN subjects s ON c.subjectId = s.id
+        INNER JOIN semesters sem ON s.semesterId = sem.id
+        WHERE sem.isCurrent = 1
+          AND sem.archivedAt IS NULL
+          AND c.answer IS NULL
+          AND c.status IN ('NOTIFIED', 'MISSED')
+          AND c.dueAt >= :minDueAtMillis
+        ORDER BY c.dueAt DESC
         """,
     )
     fun observeAwaitingAnswer(minDueAtMillis: Long): Flow<List<CheckInEntity>>
+
+    @Query(
+        """
+        SELECT c.* FROM check_ins c
+        INNER JOIN subjects s ON c.subjectId = s.id
+        WHERE s.semesterId = :semesterId
+        ORDER BY c.localDate ASC, c.startTime ASC
+        """,
+    )
+    fun observeForSemester(semesterId: String): Flow<List<CheckInEntity>>
 
     @Query(
         """
@@ -97,4 +117,20 @@ interface CheckInDao {
 
     @Update
     suspend fun update(entity: CheckInEntity)
+
+    @Query(
+        """
+        UPDATE check_ins
+        SET notificationSuppressed = 1, updatedAt = :updatedAtMillis, version = version + 1
+        WHERE localDate = :localDate
+          AND answer IS NULL
+          AND dueAt <= :nowMillis
+          AND notificationSuppressed = 0
+        """,
+    )
+    suspend fun suppressNotificationsForEndedOnDate(
+        localDate: String,
+        nowMillis: Long,
+        updatedAtMillis: Long,
+    )
 }

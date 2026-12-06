@@ -20,6 +20,7 @@ sealed interface AppRootUiState {
     data class Ready(
         val startAtMainShell: Boolean,
         val initialStep: OnboardingStep,
+        val sessionId: Int = 0,
     ) : AppRootUiState
 }
 
@@ -32,6 +33,7 @@ class AppRootViewModel
     ) : ViewModel() {
         private val _uiState = MutableStateFlow<AppRootUiState>(AppRootUiState.Loading)
         val uiState: StateFlow<AppRootUiState> = _uiState.asStateFlow()
+        private var sessionCounter = 0
 
         init {
             viewModelScope.launch {
@@ -50,7 +52,18 @@ class AppRootViewModel
                     AppRootUiState.Ready(
                         startAtMainShell = isSetupActive,
                         initialStep = initialStep,
+                        sessionId = sessionCounter,
                     )
             }
+        }
+
+        fun resetToOnboarding() {
+            sessionCounter += 1
+            _uiState.value =
+                AppRootUiState.Ready(
+                    startAtMainShell = false,
+                    initialStep = OnboardingStep.WELCOME,
+                    sessionId = sessionCounter,
+                )
         }
     }

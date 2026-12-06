@@ -160,6 +160,34 @@ class AppRootViewModelTest {
             }
         }
 
+    @Test
+    fun resetToOnboarding_incrementsSessionAndResetsToWelcome() =
+        runTest(testDispatcher) {
+            val store =
+                FakeOnboardingProgressStore(
+                    OnboardingProgress(
+                        currentStep = OnboardingStep.ALL_SET,
+                        isBasicsDone = true,
+                        isSetupComplete = true,
+                    ),
+                )
+            val settingsRepo = FakeSettingsRepository(AppSettings(setupState = SetupState.ACTIVE))
+            val viewModel = AppRootViewModel(store, settingsRepo)
+
+            viewModel.uiState.test {
+                assertEquals(AppRootUiState.Loading, awaitItem())
+                val first = awaitItem() as AppRootUiState.Ready
+                assertEquals(true, first.startAtMainShell)
+                assertEquals(0, first.sessionId)
+
+                viewModel.resetToOnboarding()
+                val reset = awaitItem() as AppRootUiState.Ready
+                assertEquals(false, reset.startAtMainShell)
+                assertEquals(OnboardingStep.WELCOME, reset.initialStep)
+                assertEquals(1, reset.sessionId)
+            }
+        }
+
     private class FakeOnboardingProgressStore(
         initial: OnboardingProgress,
     ) : OnboardingProgressStore {

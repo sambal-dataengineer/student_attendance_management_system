@@ -20,6 +20,7 @@ enum class TodayClassStatus {
     AWAITING_ANSWER,
     ANSWERED,
     ENDED_NO_CHECKIN,
+    HOLIDAY,
 }
 
 data class TodayClassItem(
@@ -49,6 +50,7 @@ internal fun buildTodayClassItems(
     allSubjects: List<SubjectWithBalance>,
     countsBySubject: Map<String, AttendanceCount>,
     settings: AppSettings,
+    isHolidayToday: Boolean = false,
 ): List<TodayClassItem> {
     val activeSubjectNames =
         allSubjects
@@ -70,15 +72,16 @@ internal fun buildTodayClassItems(
                         subjectName = allSubjectNames[checkIn.subjectId].orEmpty(),
                         countsBySubject = countsBySubject,
                         targetPercent = settings.targetPercent,
+                        isHolidayToday = isHolidayToday,
                     ),
                 )
             } else {
                 val endInstant = todayDate.atTime(slot.timeRange.end).atZone(AppTime.ZONE_ID).toInstant()
                 val statusKind =
-                    if (endInstant.isAfter(now)) {
-                        TodayClassStatus.UPCOMING
-                    } else {
-                        TodayClassStatus.ENDED_NO_CHECKIN
+                    when {
+                        isHolidayToday -> TodayClassStatus.HOLIDAY
+                        endInstant.isAfter(now) -> TodayClassStatus.UPCOMING
+                        else -> TodayClassStatus.ENDED_NO_CHECKIN
                     }
                 items.add(
                     fromSlotWithoutCheckIn(
@@ -103,6 +106,7 @@ internal fun buildTodayClassItems(
                     subjectName = subjectName,
                     countsBySubject = countsBySubject,
                     targetPercent = settings.targetPercent,
+                    isHolidayToday = isHolidayToday,
                 ),
             )
         }
@@ -116,11 +120,14 @@ private fun fromCheckIn(
     subjectName: String,
     countsBySubject: Map<String, AttendanceCount>,
     targetPercent: Int,
+    isHolidayToday: Boolean,
 ): TodayClassItem {
     val count = countsBySubject[checkIn.subjectId] ?: AttendanceCount.ZERO
     val statusKind =
         when {
+            checkIn.answer == Answer.HOLIDAY -> TodayClassStatus.HOLIDAY
             checkIn.answer != null -> TodayClassStatus.ANSWERED
+            isHolidayToday -> TodayClassStatus.HOLIDAY
             checkIn.status == CheckInStatus.NOTIFIED || checkIn.status == CheckInStatus.MISSED ->
                 TodayClassStatus.AWAITING_ANSWER
             else -> TodayClassStatus.ENDED_NO_CHECKIN

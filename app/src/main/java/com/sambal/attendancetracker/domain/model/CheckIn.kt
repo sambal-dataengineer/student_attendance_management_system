@@ -26,6 +26,7 @@ data class CheckIn(
     val answer: Answer? = null,
     val attendedPeriods: Int = 0,
     val isLate: Boolean = false,
+    val notificationSuppressed: Boolean = false,
     val answeredAt: Instant? = null,
     val updatedAt: Instant,
     val version: Int = 1,

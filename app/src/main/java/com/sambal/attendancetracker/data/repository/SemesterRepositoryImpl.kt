@@ -3,12 +3,17 @@ package com.sambal.attendancetracker.data.repository
 import androidx.room.withTransaction
 import com.sambal.attendancetracker.data.local.AttendanceDatabase
 import com.sambal.attendancetracker.data.local.dao.SemesterDao
+import com.sambal.attendancetracker.data.local.dao.SlotDao
+import com.sambal.attendancetracker.data.local.dao.SubjectDao
+import com.sambal.attendancetracker.data.local.entity.ClassSlotEntity
 import com.sambal.attendancetracker.data.local.entity.SemesterEntity
+import com.sambal.attendancetracker.data.local.entity.SubjectEntity
 import com.sambal.attendancetracker.data.local.mapper.toDomain
 import com.sambal.attendancetracker.domain.model.Semester
 import com.sambal.attendancetracker.domain.repository.SemesterRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
 import javax.inject.Inject
@@ -20,7 +25,19 @@ class SemesterRepositoryImpl
     constructor(
         private val database: AttendanceDatabase,
         private val semesterDao: SemesterDao,
+        private val subjectDao: SubjectDao,
+        private val slotDao: SlotDao,
     ) : SemesterRepository {
+        constructor(
+            database: AttendanceDatabase,
+            semesterDao: SemesterDao,
+        ) : this(
+            database = database,
+            semesterDao = semesterDao,
+            subjectDao = database.subjectDao(),
+            slotDao = database.slotDao(),
+        )
+
         override fun observeCurrentSemester(): Flow<Semester?> =
             semesterDao.observeCurrent().map { entity -> entity?.toDomain() }
 
@@ -53,11 +70,24 @@ class SemesterRepositoryImpl
         override suspend fun startNewSemester(
             name: String,
             startedOn: LocalDate,
+        ): Semester =
+            startNewSemester(
+                name = name,
+                startedOn = startedOn,
+                copyTimetable = false,
+                createdAt = Instant.now(),
+            )
+
+        override suspend fun startNewSemester(
+            name: String,
+            startedOn: LocalDate,
+            copyTimetable: Boolean,
+            createdAt: Instant,
         ): Semester {
             val trimmedName = name.trim()
             require(trimmedName.isNotEmpty()) { "Semester name cannot be blank." }
             return database.withTransaction {
-                val now = System.currentTimeMillis()
+                val now = createdAt.toEpochMilli()
                 val previous = semesterDao.getCurrent()
                 if (previous != null) {
                     semesterDao.update(
@@ -83,7 +113,56 @@ class SemesterRepositoryImpl
                         archivedAt = null,
                     )
                 semesterDao.insert(created)
+
+                if (copyTimetable && previous != null) {
+                    copyTimetableToSemester(
+                        sourceSemesterId = previous.id,
+                        targetSemesterId = created.id,
+                        nowMillis = now,
+                    )
+                }
+
                 created.toDomain()
+            }
+        }
+
+        private suspend fun copyTimetableToSemester(
+            sourceSemesterId: String,
+            targetSemesterId: String,
+            nowMillis: Long,
+        ) {
+            val activeSubjects = subjectDao.getActiveBySemester(sourceSemesterId)
+            for (oldSubject in activeSubjects) {
+                val newSubjectId = UUID.randomUUID().toString()
+                subjectDao.insert(
+                    SubjectEntity(
+                        id = newSubjectId,
+                        semesterId = targetSemesterId,
+                        name = oldSubject.name,
+                        nameKey = oldSubject.nameKey,
+                        archivedAt = null,
+                        updatedAt = nowMillis,
+                        version = 1,
+                    ),
+                )
+                // Opening balances are intentionally NOT copied: attendance starts fresh.
+                val activeSlots = slotDao.getActiveBySubjectId(oldSubject.id)
+                for (oldSlot in activeSlots) {
+                    slotDao.insert(
+                        ClassSlotEntity(
+                            id = UUID.randomUUID().toString(),
+                            subjectId = newSubjectId,
+                            weekday = oldSlot.weekday,
+                            startTime = oldSlot.startTime,
+                            endTime = oldSlot.endTime,
+                            weight = oldSlot.weight,
+                            archivedAt = null,
+                            createdAt = nowMillis,
+                            updatedAt = nowMillis,
+                            version = 1,
+                        ),
+                    )
+                }
             }
         }
 

@@ -18,9 +18,12 @@ import com.sambal.attendancetracker.domain.schedule.AlarmScheduler
 import com.sambal.attendancetracker.domain.schedule.AppTime
 import com.sambal.attendancetracker.domain.schedule.CheckInNotificationCanceller
 import com.sambal.attendancetracker.domain.schedule.appWeekday
+import com.sambal.attendancetracker.domain.schedule.currentAppDate
 import com.sambal.attendancetracker.domain.usecase.AnswerCheckIn
 import com.sambal.attendancetracker.domain.usecase.AnswerCheckInResult
 import com.sambal.attendancetracker.domain.usecase.EnsureCheckIns
+import com.sambal.attendancetracker.domain.usecase.MarkHoliday
+import com.sambal.attendancetracker.domain.usecase.MarkHolidayResult
 import com.sambal.attendancetracker.domain.usecase.ObservePendingCheckIns
 import com.sambal.attendancetracker.domain.usecase.UndoLastAnswer
 import com.sambal.attendancetracker.domain.usecase.UndoResult
@@ -62,6 +65,13 @@ sealed interface TodayEvent {
     data object ShowHolidayRejected : TodayEvent
 
     data object ShowNothingToUndo : TodayEvent
+
+    data class ShowHolidayMarked(
+        val date: LocalDate,
+        val alreadyMarked: Boolean,
+    ) : TodayEvent
+
+    data object ShowHolidayOutOfRange : TodayEvent
 }
 
 private data class SemesterDataSnapshot(
@@ -92,6 +102,7 @@ class TodayViewModel
         private val ensureCheckIns: EnsureCheckIns,
         private val answerCheckIn: AnswerCheckIn,
         private val undoLastAnswer: UndoLastAnswer,
+        private val markHoliday: MarkHoliday,
         observePendingCheckIns: ObservePendingCheckIns,
         private val notificationCanceller: CheckInNotificationCanceller,
         private val alarmScheduler: AlarmScheduler,
@@ -147,6 +158,7 @@ class TodayViewModel
                 holidayDatesFlow,
                 notificationBannerDismissedFlow,
             ) { dateInputs, semesterSnapshot, settings: AppSettings, holidayDates, bannerDismissed ->
+                val isHolidayToday = dateInputs.date in holidayDates
                 val items =
                     buildTodayClassItems(
                         todayDate = dateInputs.date,
@@ -156,11 +168,12 @@ class TodayViewModel
                         allSubjects = semesterSnapshot.subjects,
                         countsBySubject = semesterSnapshot.countsBySubject,
                         settings = settings,
+                        isHolidayToday = isHolidayToday,
                     )
                 TodayUiState(
                     isLoaded = true,
                     weekday = dateInputs.date.appWeekday(),
-                    isHolidayToday = dateInputs.date in holidayDates,
+                    isHolidayToday = isHolidayToday,
                     pendingCount = dateInputs.pendingCount,
                     isNotificationBannerDismissed = bannerDismissed,
                     classes = items,
@@ -197,6 +210,30 @@ class TodayViewModel
         fun onNotificationPermissionGranted() {
             viewModelScope.launch {
                 alarmScheduler.rescheduleNextAlarm()
+            }
+        }
+
+        fun onMarkTodayAsHoliday() {
+            markHolidayForDate(clock.currentAppDate())
+        }
+
+        fun onMarkTomorrowAsHoliday() {
+            markHolidayForDate(clock.currentAppDate().plusDays(1))
+        }
+
+        private fun markHolidayForDate(date: LocalDate) {
+            viewModelScope.launch {
+                when (val result = markHoliday(date)) {
+                    is MarkHolidayResult.Marked ->
+                        eventsChannel.send(
+                            TodayEvent.ShowHolidayMarked(
+                                date = result.date,
+                                alreadyMarked = result.alreadyMarked,
+                            ),
+                        )
+                    is MarkHolidayResult.OutOfRange ->
+                        eventsChannel.send(TodayEvent.ShowHolidayOutOfRange)
+                }
             }
         }
 

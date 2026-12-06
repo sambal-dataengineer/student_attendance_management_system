@@ -35,7 +35,12 @@ private const val WEIGHT_TWO = 2
 private val DATE_FORMATTER: DateTimeFormatter =
     DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
 
+private val FULL_DATE_FORMATTER: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
+
 fun LocalDate.formatShortDisplay(): String = format(DATE_FORMATTER)
+
+fun LocalDate.formatFullDisplay(): String = format(FULL_DATE_FORMATTER)
 
 fun answerButtonTag(
     checkInId: String,

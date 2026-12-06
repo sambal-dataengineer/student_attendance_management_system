@@ -54,10 +54,10 @@ class CheckInNotificationCoordinator
                 for (checkIn in awaiting.sortedBy { it.dueAt }) {
                     val subjectName = subjectNamesById[checkIn.subjectId]
                     val alreadyLogged = notificationLogRepository.getForCheckIn(checkIn.id).isNotEmpty()
-                    val isDue = !checkIn.dueAt.isAfter(now)
-                    if (subjectName != null && !alreadyLogged && isDue) {
+                    if (shouldPostCheckIn(checkIn, subjectName, alreadyLogged, now)) {
+                        val resolvedName = requireNotNull(subjectName)
                         val isLate = forceLateCopy || NotificationTextBuilder.isCheckInLate(checkIn.dueAt, now)
-                        if (notifier.postCheckInPrompt(checkIn, subjectName, isLate)) {
+                        if (notifier.postCheckInPrompt(checkIn, resolvedName, isLate)) {
                             notificationLogRepository.insert(
                                 NotificationLogEntry(
                                     id = UUID.randomUUID().toString(),
@@ -74,6 +74,16 @@ class CheckInNotificationCoordinator
                 alarmScheduler.rescheduleNextAlarm()
                 notifiedCount
             }
+
+        private fun shouldPostCheckIn(
+            checkIn: com.sambal.attendancetracker.domain.model.CheckIn,
+            subjectName: String?,
+            alreadyLogged: Boolean,
+            now: Instant,
+        ): Boolean {
+            val isDue = !checkIn.dueAt.isAfter(now)
+            return subjectName != null && !alreadyLogged && isDue && !checkIn.notificationSuppressed
+        }
 
         private suspend fun loadActiveSubjectNames(): Map<String, String> {
             val semester = semesterRepository.observeCurrentSemester().first() ?: return emptyMap()

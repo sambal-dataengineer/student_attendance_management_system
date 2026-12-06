@@ -43,7 +43,7 @@ import com.sambal.attendancetracker.data.local.entity.SubjectEntity
         HolidayEntity::class,
         NotificationLogEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class AttendanceDatabase : RoomDatabase() {
@@ -74,6 +74,19 @@ abstract class AttendanceDatabase : RoomDatabase() {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     db.execSQL("ALTER TABLE class_slots ADD COLUMN createdAt INTEGER NOT NULL DEFAULT 0")
                     db.execSQL("UPDATE class_slots SET createdAt = updatedAt")
+                }
+            }
+
+        /**
+         * Adds `notificationSuppressed` to `check_ins` so E22 holiday removals re-open
+         * already-ended check-ins silently into Pending without posting notifications.
+         */
+        val MIGRATION_2_3: Migration =
+            object : Migration(2, 3) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL(
+                        "ALTER TABLE check_ins ADD COLUMN notificationSuppressed INTEGER NOT NULL DEFAULT 0",
+                    )
                 }
             }
     }

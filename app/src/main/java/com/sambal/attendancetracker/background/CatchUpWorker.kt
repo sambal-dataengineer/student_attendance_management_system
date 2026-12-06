@@ -6,8 +6,12 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.sambal.attendancetracker.domain.schedule.BackgroundWorkCanceller
 import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.concurrent.TimeUnit
+import javax.inject.Inject
+import javax.inject.Singleton
 
 private const val PERIODIC_INTERVAL_MINUTES = 60L
 
@@ -50,3 +54,14 @@ class CatchUpWorker(
         }
     }
 }
+
+@Singleton
+class WorkManagerBackgroundCanceller
+    @Inject
+    constructor(
+        @param:ApplicationContext private val context: Context,
+    ) : BackgroundWorkCanceller {
+        override fun cancelAll() {
+            WorkManager.getInstance(context).cancelUniqueWork(CatchUpWorker.UNIQUE_WORK_NAME)
+        }
+    }

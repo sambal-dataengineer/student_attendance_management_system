@@ -17,6 +17,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -66,6 +68,7 @@ import com.sambal.attendancetracker.presentation.components.AnswerButtonsFlow
 import com.sambal.attendancetracker.presentation.components.StatusEmojiIcon
 import com.sambal.attendancetracker.presentation.components.checkInConfirmationText
 import com.sambal.attendancetracker.presentation.components.checkInPromptText
+import com.sambal.attendancetracker.presentation.components.formatShortDisplay
 import com.sambal.attendancetracker.presentation.components.weekdayFullNameRes
 import com.sambal.attendancetracker.presentation.notifications.areAppNotificationsEnabled
 import com.sambal.attendancetracker.presentation.notifications.openAppNotificationSettings
@@ -90,6 +93,9 @@ private const val CHECK_IN_TICK_SECONDS = 30
 const val TEST_TAG_TODAY_PENDING_BUTTON = "today_pending_button"
 const val TEST_TAG_TODAY_PENDING_BADGE = "today_pending_badge"
 const val TEST_TAG_TODAY_HISTORY_BUTTON = "today_history_button"
+const val TEST_TAG_TODAY_HOLIDAY_BUTTON = "today_holiday_button"
+const val TEST_TAG_TODAY_HOLIDAY_TODAY = "today_holiday_mark_today"
+const val TEST_TAG_TODAY_HOLIDAY_TOMORROW = "today_holiday_mark_tomorrow"
 const val TEST_TAG_NOTIFICATIONS_OFF_BANNER = "notifications_off_banner"
 const val TEST_TAG_DISMISS_NOTIFICATIONS_BANNER = "dismiss_notifications_banner"
 
@@ -157,6 +163,21 @@ fun TodayRoute(
                         resources.getString(R.string.undo_nothing_left),
                     )
                 }
+                is TodayEvent.ShowHolidayMarked -> {
+                    val dateLabel = event.date.formatShortDisplay()
+                    val msg =
+                        if (event.alreadyMarked) {
+                            resources.getString(R.string.holiday_already_marked_feedback, dateLabel)
+                        } else {
+                            resources.getString(R.string.holiday_marked_feedback, dateLabel)
+                        }
+                    snackbarHostState.showSnackbar(msg)
+                }
+                TodayEvent.ShowHolidayOutOfRange -> {
+                    snackbarHostState.showSnackbar(
+                        resources.getString(R.string.holiday_out_of_range),
+                    )
+                }
             }
         }
     }
@@ -167,6 +188,8 @@ fun TodayRoute(
         onOpenPending = onOpenPending,
         onOpenHistory = onOpenHistory,
         onAnswerCheckIn = viewModel::onAnswerCheckIn,
+        onMarkTodayHoliday = viewModel::onMarkTodayAsHoliday,
+        onMarkTomorrowHoliday = viewModel::onMarkTomorrowAsHoliday,
         showNotificationsOffBanner = !notificationsEnabled && !uiState.isNotificationBannerDismissed,
         onDismissNotificationsBanner = viewModel::onDismissNotificationBanner,
         onOpenNotificationSettings = { openAppNotificationSettings(context) },
@@ -183,6 +206,8 @@ fun TodayScreen(
     onOpenHistory: () -> Unit,
     onAnswerCheckIn: (checkInId: String, answer: Answer) -> Unit,
     modifier: Modifier = Modifier,
+    onMarkTodayHoliday: () -> Unit = {},
+    onMarkTomorrowHoliday: () -> Unit = {},
     showNotificationsOffBanner: Boolean = false,
     onDismissNotificationsBanner: () -> Unit = {},
     onOpenNotificationSettings: () -> Unit = {},
@@ -196,6 +221,8 @@ fun TodayScreen(
                 pendingCount = state.pendingCount,
                 onOpenPending = onOpenPending,
                 onOpenHistory = onOpenHistory,
+                onMarkTodayHoliday = onMarkTodayHoliday,
+                onMarkTomorrowHoliday = onMarkTomorrowHoliday,
             )
         },
     ) { innerPadding ->
@@ -320,10 +347,46 @@ private fun TodayTopBar(
     pendingCount: Int,
     onOpenPending: () -> Unit,
     onOpenHistory: () -> Unit,
+    onMarkTodayHoliday: () -> Unit,
+    onMarkTomorrowHoliday: () -> Unit,
 ) {
+    var holidayMenuExpanded by remember { mutableStateOf(false) }
+
     TopAppBar(
         title = { Text(text = stringResource(R.string.tab_today)) },
         actions = {
+            androidx.compose.foundation.layout.Box {
+                TextButton(
+                    onClick = { holidayMenuExpanded = true },
+                    modifier =
+                        Modifier
+                            .heightIn(min = MIN_TOUCH_HEIGHT)
+                            .testTag(TEST_TAG_TODAY_HOLIDAY_BUTTON),
+                ) {
+                    Text(text = stringResource(R.string.today_action_holiday))
+                }
+                DropdownMenu(
+                    expanded = holidayMenuExpanded,
+                    onDismissRequest = { holidayMenuExpanded = false },
+                ) {
+                    DropdownMenuItem(
+                        text = { Text(text = stringResource(R.string.today_holiday_mark_today)) },
+                        onClick = {
+                            holidayMenuExpanded = false
+                            onMarkTodayHoliday()
+                        },
+                        modifier = Modifier.testTag(TEST_TAG_TODAY_HOLIDAY_TODAY),
+                    )
+                    DropdownMenuItem(
+                        text = { Text(text = stringResource(R.string.today_holiday_mark_tomorrow)) },
+                        onClick = {
+                            holidayMenuExpanded = false
+                            onMarkTomorrowHoliday()
+                        },
+                        modifier = Modifier.testTag(TEST_TAG_TODAY_HOLIDAY_TOMORROW),
+                    )
+                }
+            }
             val badgeDescription =
                 if (pendingCount > 0) {
                     stringResource(R.string.today_pending_badge_cd, pendingCount)
@@ -506,6 +569,7 @@ private fun TodayClassCard(
                 }
                 TodayClassStatus.UPCOMING,
                 TodayClassStatus.ENDED_NO_CHECKIN,
+                TodayClassStatus.HOLIDAY,
                 -> Unit
             }
         }
@@ -520,6 +584,7 @@ private fun todayStatusVisual(
         TodayClassStatus.UPCOMING,
         TodayClassStatus.ENDED_NO_CHECKIN,
         -> "\u23F3" to R.string.checkin_status_upcoming_cd
+        TodayClassStatus.HOLIDAY -> "\uD83C\uDFD6" to R.string.checkin_status_holiday_cd
         TodayClassStatus.AWAITING_ANSWER -> "\u2754" to R.string.checkin_status_awaiting_cd
         TodayClassStatus.ANSWERED ->
             when (answer) {
@@ -528,7 +593,7 @@ private fun todayStatusVisual(
                 Answer.ABSENT -> "\u274C" to R.string.checkin_status_absent_cd
                 Answer.BUNKED -> "\uD83C\uDFD6" to R.string.checkin_status_bunked_cd
                 Answer.CANCELLED -> "\uD83D\uDEAB" to R.string.checkin_status_cancelled_cd
-                Answer.HOLIDAY -> "\uD83C\uDF89" to R.string.checkin_status_holiday_cd
+                Answer.HOLIDAY -> "\uD83C\uDFD6" to R.string.checkin_status_holiday_cd
                 null -> "\u2754" to R.string.checkin_status_awaiting_cd
             }
     }
