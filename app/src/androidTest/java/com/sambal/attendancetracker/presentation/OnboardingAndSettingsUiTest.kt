@@ -30,6 +30,8 @@ import com.sambal.attendancetracker.data.repository.SlotRepositoryImpl
 import com.sambal.attendancetracker.data.repository.SubjectRepositoryImpl
 import com.sambal.attendancetracker.domain.model.AppSettings
 import com.sambal.attendancetracker.domain.model.OnboardingStep
+import com.sambal.attendancetracker.domain.model.SetupState
+import com.sambal.attendancetracker.domain.schedule.AppTime
 import com.sambal.attendancetracker.domain.usecase.AnswerCheckIn
 import com.sambal.attendancetracker.domain.usecase.CalculateWhatIf
 import com.sambal.attendancetracker.domain.usecase.EnsureCheckIns
@@ -39,15 +41,23 @@ import com.sambal.attendancetracker.domain.usecase.UndoLastAnswer
 import com.sambal.attendancetracker.presentation.components.TEST_TAG_CUSTOM_PERIOD_INPUT
 import com.sambal.attendancetracker.presentation.navigation.AppRootViewModel
 import com.sambal.attendancetracker.presentation.navigation.AttendanceAppRoot
+import com.sambal.attendancetracker.presentation.notifications.NotificationPermissionScreen
+import com.sambal.attendancetracker.presentation.notifications.TEST_TAG_NOTIFICATION_ALLOW_BUTTON
+import com.sambal.attendancetracker.presentation.notifications.TEST_TAG_NOTIFICATION_NOT_NOW_BUTTON
 import com.sambal.attendancetracker.presentation.onboarding.OnboardingTimetableViewModel
 import com.sambal.attendancetracker.presentation.onboarding.OnboardingViewModel
+import com.sambal.attendancetracker.presentation.settings.ReliableRemindersScreen
+import com.sambal.attendancetracker.presentation.settings.ReliableRemindersUiState
 import com.sambal.attendancetracker.presentation.settings.SettingsRoute
 import com.sambal.attendancetracker.presentation.settings.SettingsViewModel
+import com.sambal.attendancetracker.presentation.settings.TEST_TAG_SETTINGS_RELIABLE_REMINDERS
 import com.sambal.attendancetracker.presentation.stats.StatsRoute
 import com.sambal.attendancetracker.presentation.stats.StatsViewModel
 import com.sambal.attendancetracker.presentation.theme.AttendanceTrackerTheme
 import com.sambal.attendancetracker.presentation.timetable.TimetableRoute
 import com.sambal.attendancetracker.presentation.timetable.TimetableViewModel
+import com.sambal.attendancetracker.presentation.today.TEST_TAG_DISMISS_NOTIFICATIONS_BANNER
+import com.sambal.attendancetracker.presentation.today.TEST_TAG_NOTIFICATIONS_OFF_BANNER
 import com.sambal.attendancetracker.presentation.today.TodayRoute
 import com.sambal.attendancetracker.presentation.today.TodayViewModel
 import kotlinx.coroutines.CoroutineScope
@@ -208,7 +218,34 @@ class OnboardingAndSettingsUiTest {
         composeRule.onNodeWithText(context.getString(R.string.target_percent_value, 82)).assertIsDisplayed()
     }
 
-    private fun launchAppRoot() {
+    @Test
+    fun postOnboarding_whenNotificationsOff_showsPermissionScreen_todayBannerAndReliableReminders() {
+        runBlocking {
+            semesterRepository.getOrCreateCurrentSemester()
+            settingsRepository.updateSetupProgress(SetupState.IN_PROGRESS, AppTime.MONDAY)
+            progressStore.markBasicsDone()
+            progressStore.setCurrentStep(OnboardingStep.ALL_SET)
+        }
+
+        launchAppRoot(areNotificationsEnabled = { false })
+
+        waitForText(context.getString(R.string.onboarding_all_set_button)).performClick()
+
+        waitForText(context.getString(R.string.notification_permission_body)).assertIsDisplayed()
+        composeRule.onNodeWithTag(TEST_TAG_NOTIFICATION_ALLOW_BUTTON).assertIsDisplayed()
+        composeRule.onNodeWithTag(TEST_TAG_NOTIFICATION_NOT_NOW_BUTTON).performClick()
+
+        waitForText(context.getString(R.string.today_empty_title)).assertIsDisplayed()
+        composeRule.onNodeWithTag(TEST_TAG_NOTIFICATIONS_OFF_BANNER).assertIsDisplayed()
+        composeRule.onNodeWithTag(TEST_TAG_DISMISS_NOTIFICATIONS_BANNER).performClick()
+        composeRule.onNodeWithTag(TEST_TAG_NOTIFICATIONS_OFF_BANNER).assertDoesNotExist()
+
+        composeRule.onNode(hasText(context.getString(R.string.tab_settings)) and isSelectable()).performClick()
+        composeRule.onNodeWithTag(TEST_TAG_SETTINGS_RELIABLE_REMINDERS).performClick()
+        waitForText(context.getString(R.string.reliable_reminders_battery_title)).assertIsDisplayed()
+    }
+
+    private fun launchAppRoot(areNotificationsEnabled: () -> Boolean = { true }) {
         val fixedClock = Clock.fixed(Instant.parse("2026-12-07T06:00:00Z"), ZoneOffset.UTC)
         val rootViewModel = AppRootViewModel(progressStore, settingsRepository)
         val onboardingViewModel =
@@ -224,6 +261,7 @@ class OnboardingAndSettingsUiTest {
                 onboardingProgressStore = progressStore,
                 subjectRepository = subjectRepository,
                 slotRepository = slotRepository,
+                alarmScheduler = {},
             )
         val checkInRepository =
             CheckInRepositoryImpl(
@@ -254,6 +292,8 @@ class OnboardingAndSettingsUiTest {
                 answerCheckIn = AnswerCheckIn(fixedClock, checkInRepository, holidayRepository),
                 undoLastAnswer = UndoLastAnswer(fixedClock, checkInRepository),
                 observePendingCheckIns = ObservePendingCheckIns(checkInRepository),
+                notificationCanceller = {},
+                alarmScheduler = {},
             )
         val timetableViewModel =
             TimetableViewModel(
@@ -261,6 +301,7 @@ class OnboardingAndSettingsUiTest {
                 semesterRepository = semesterRepository,
                 subjectRepository = subjectRepository,
                 slotRepository = slotRepository,
+                alarmScheduler = {},
             )
         val statsViewModel =
             StatsViewModel(
@@ -279,6 +320,7 @@ class OnboardingAndSettingsUiTest {
         composeRule.setContent {
             AttendanceTrackerTheme {
                 AttendanceAppRoot(
+                    areNotificationsEnabled = areNotificationsEnabled,
                     rootViewModel = rootViewModel,
                     onboardingViewModelProvider = { _, _ -> onboardingViewModel },
                     onboardingTimetableViewModelProvider = { _, _ -> timetableSetupViewModel },
@@ -286,6 +328,7 @@ class OnboardingAndSettingsUiTest {
                         TodayRoute(
                             onOpenPending = openPending,
                             onOpenHistory = openHistory,
+                            areNotificationsEnabled = areNotificationsEnabled,
                             viewModel = todayViewModel,
                         )
                     },
@@ -297,7 +340,30 @@ class OnboardingAndSettingsUiTest {
                         )
                     },
                     statsTabContent = { StatsRoute(viewModel = statsViewModel) },
-                    settingsTabContent = { SettingsRoute(viewModel = settingsViewModel) },
+                    settingsTabContent = { openReliable, openPermission ->
+                        SettingsRoute(
+                            onOpenReliableReminders = openReliable,
+                            onOpenNotificationPermission = openPermission,
+                            areNotificationsEnabled = areNotificationsEnabled,
+                            viewModel = settingsViewModel,
+                        )
+                    },
+                    notificationPermissionContent = { onFinished ->
+                        NotificationPermissionScreen(
+                            onAllow = onFinished,
+                            onNotNow = onFinished,
+                        )
+                    },
+                    reliableRemindersContent = { onBack ->
+                        ReliableRemindersScreen(
+                            state = ReliableRemindersUiState(),
+                            onNavigateBack = onBack,
+                            onOpenNotificationSettings = {},
+                            onOpenExactAlarmSettings = {},
+                            onOpenAppInfoSettings = {},
+                            onOpenBatterySettings = {},
+                        )
+                    },
                 )
             }
         }

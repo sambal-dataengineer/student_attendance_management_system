@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
@@ -27,6 +28,8 @@ import com.sambal.attendancetracker.domain.schedule.AppTime
 import com.sambal.attendancetracker.presentation.checkin.HistoryRoute
 import com.sambal.attendancetracker.presentation.checkin.PendingRoute
 import com.sambal.attendancetracker.presentation.main.MainShellScreen
+import com.sambal.attendancetracker.presentation.notifications.NotificationPermissionRoute
+import com.sambal.attendancetracker.presentation.notifications.areAppNotificationsEnabled
 import com.sambal.attendancetracker.presentation.onboarding.BasicsDoneScreen
 import com.sambal.attendancetracker.presentation.onboarding.OnboardingAllSetScreen
 import com.sambal.attendancetracker.presentation.onboarding.OnboardingNavEvent
@@ -39,6 +42,7 @@ import com.sambal.attendancetracker.presentation.onboarding.OnboardingViewModel
 import com.sambal.attendancetracker.presentation.onboarding.PeriodLengthScreen
 import com.sambal.attendancetracker.presentation.onboarding.TargetPercentScreen
 import com.sambal.attendancetracker.presentation.onboarding.WelcomeScreen
+import com.sambal.attendancetracker.presentation.settings.ReliableRemindersRoute
 import com.sambal.attendancetracker.presentation.settings.SettingsRoute
 import com.sambal.attendancetracker.presentation.stats.StatsRoute
 import com.sambal.attendancetracker.presentation.timetable.AddEditClassRoute
@@ -49,6 +53,8 @@ import com.sambal.attendancetracker.presentation.today.TodayRoute
 @Composable
 fun AttendanceAppRoot(
     modifier: Modifier = Modifier,
+    openTodaySignal: Int = 0,
+    areNotificationsEnabled: (() -> Boolean)? = null,
     rootViewModel: AppRootViewModel = hiltViewModel(),
     onboardingViewModelProvider: @Composable (NavHostController, NavBackStackEntry) -> OnboardingViewModel =
         ::sharedOnboardingViewModel,
@@ -72,7 +78,15 @@ fun AttendanceAppRoot(
         TimetableRoute(onAddClass = add, onEditClass = edit)
     },
     statsTabContent: @Composable () -> Unit = { StatsRoute() },
-    settingsTabContent: @Composable () -> Unit = { SettingsRoute() },
+    settingsTabContent: @Composable (
+        onOpenReliableReminders: () -> Unit,
+        onOpenNotificationPermission: () -> Unit,
+    ) -> Unit = { onOpenReliableReminders, onOpenNotificationPermission ->
+        SettingsRoute(
+            onOpenReliableReminders = onOpenReliableReminders,
+            onOpenNotificationPermission = onOpenNotificationPermission,
+        )
+    },
     pendingScreenContent: @Composable (() -> Unit) -> Unit = { onBack ->
         PendingRoute(onNavigateBack = onBack)
     },
@@ -82,8 +96,17 @@ fun AttendanceAppRoot(
     addEditClassContent: @Composable (NavBackStackEntry, () -> Unit) -> Unit = { _, onBack ->
         AddEditClassRoute(onNavigateBack = onBack)
     },
+    notificationPermissionContent: @Composable (onFinished: () -> Unit) -> Unit = { onFinished ->
+        NotificationPermissionRoute(onFinished = onFinished)
+    },
+    reliableRemindersContent: @Composable (onNavigateBack: () -> Unit) -> Unit = { onBack ->
+        ReliableRemindersRoute(onNavigateBack = onBack)
+    },
 ) {
     val rootState by rootViewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val resolvedNotificationsEnabled =
+        areNotificationsEnabled ?: { areAppNotificationsEnabled(context) }
 
     when (val state = rootState) {
         AppRootUiState.Loading -> {
@@ -100,6 +123,8 @@ fun AttendanceAppRoot(
         is AppRootUiState.Ready -> {
             AttendanceNavHost(
                 readyState = state,
+                openTodaySignal = openTodaySignal,
+                areNotificationsEnabled = resolvedNotificationsEnabled,
                 onboardingViewModelProvider = onboardingViewModelProvider,
                 onboardingTimetableViewModelProvider = onboardingTimetableViewModelProvider,
                 todayTabContent = todayTabContent,
@@ -109,6 +134,8 @@ fun AttendanceAppRoot(
                 pendingScreenContent = pendingScreenContent,
                 historyScreenContent = historyScreenContent,
                 addEditClassContent = addEditClassContent,
+                notificationPermissionContent = notificationPermissionContent,
+                reliableRemindersContent = reliableRemindersContent,
                 modifier = modifier,
             )
         }
@@ -119,6 +146,8 @@ fun AttendanceAppRoot(
 fun AttendanceNavHost(
     readyState: AppRootUiState.Ready,
     modifier: Modifier = Modifier,
+    openTodaySignal: Int = 0,
+    areNotificationsEnabled: (() -> Boolean)? = null,
     onboardingViewModelProvider: @Composable (NavHostController, NavBackStackEntry) -> OnboardingViewModel =
         ::sharedOnboardingViewModel,
     onboardingTimetableViewModelProvider: @Composable (
@@ -141,7 +170,15 @@ fun AttendanceNavHost(
         TimetableRoute(onAddClass = add, onEditClass = edit)
     },
     statsTabContent: @Composable () -> Unit = { StatsRoute() },
-    settingsTabContent: @Composable () -> Unit = { SettingsRoute() },
+    settingsTabContent: @Composable (
+        onOpenReliableReminders: () -> Unit,
+        onOpenNotificationPermission: () -> Unit,
+    ) -> Unit = { onOpenReliableReminders, onOpenNotificationPermission ->
+        SettingsRoute(
+            onOpenReliableReminders = onOpenReliableReminders,
+            onOpenNotificationPermission = onOpenNotificationPermission,
+        )
+    },
     pendingScreenContent: @Composable (() -> Unit) -> Unit = { onBack ->
         PendingRoute(onNavigateBack = onBack)
     },
@@ -151,14 +188,29 @@ fun AttendanceNavHost(
     addEditClassContent: @Composable (NavBackStackEntry, () -> Unit) -> Unit = { _, onBack ->
         AddEditClassRoute(onNavigateBack = onBack)
     },
+    notificationPermissionContent: @Composable (onFinished: () -> Unit) -> Unit = { onFinished ->
+        NotificationPermissionRoute(onFinished = onFinished)
+    },
+    reliableRemindersContent: @Composable (onNavigateBack: () -> Unit) -> Unit = { onBack ->
+        ReliableRemindersRoute(onNavigateBack = onBack)
+    },
 ) {
     val navController = rememberNavController()
+    val context = LocalContext.current
+    val resolvedNotificationsEnabled =
+        areNotificationsEnabled ?: { areAppNotificationsEnabled(context) }
     val startDestination =
         if (readyState.startAtMainShell) {
             AppRoutes.MAIN_SHELL
         } else {
             AppRoutes.ONBOARDING_GRAPH
         }
+
+    LaunchedEffect(openTodaySignal, readyState.startAtMainShell) {
+        if (openTodaySignal > 0 && readyState.startAtMainShell) {
+            navController.popBackStack(AppRoutes.MAIN_SHELL, inclusive = false)
+        }
+    }
 
     NavHost(
         navController = navController,
@@ -319,7 +371,18 @@ fun AttendanceNavHost(
         }
 
         composable(AppRoutes.MAIN_SHELL) {
+            val openReliableReminders = {
+                navController.navigate(AppRoutes.RELIABLE_REMINDERS) {
+                    launchSingleTop = true
+                }
+            }
+            val openNotificationPermission = {
+                navController.navigate(AppRoutes.notificationPermissionRoute(fromOnboarding = false)) {
+                    launchSingleTop = true
+                }
+            }
             MainShellScreen(
+                openTodaySignal = openTodaySignal,
                 onAddClass = { weekday ->
                     navController.navigate(AppRoutes.addEditClassRoute(weekday = weekday))
                 },
@@ -342,10 +405,14 @@ fun AttendanceNavHost(
                         launchSingleTop = true
                     }
                 },
+                onOpenReliableReminders = openReliableReminders,
+                onOpenNotificationPermission = openNotificationPermission,
                 todayTabContent = todayTabContent,
                 timetableTabContent = timetableTabContent,
                 statsTabContent = statsTabContent,
-                settingsTabContent = settingsTabContent,
+                settingsTabContent = {
+                    settingsTabContent(openReliableReminders, openNotificationPermission)
+                },
             )
         }
 
@@ -359,6 +426,36 @@ fun AttendanceNavHost(
             historyScreenContent {
                 navController.popBackStack()
             }
+        }
+
+        composable(
+            route = AppRoutes.NOTIFICATION_PERMISSION,
+            arguments =
+                listOf(
+                    navArgument(AppRoutes.ARG_FROM_ONBOARDING) {
+                        type = NavType.BoolType
+                        defaultValue = false
+                    },
+                ),
+        ) { backStackEntry ->
+            val fromOnboarding =
+                backStackEntry.arguments?.getBoolean(AppRoutes.ARG_FROM_ONBOARDING) == true
+            notificationPermissionContent {
+                if (fromOnboarding) {
+                    navController.navigate(AppRoutes.MAIN_SHELL) {
+                        popUpTo(AppRoutes.NOTIFICATION_PERMISSION) {
+                            inclusive = true
+                        }
+                        launchSingleTop = true
+                    }
+                } else {
+                    navController.popBackStack()
+                }
+            }
+        }
+
+        composable(AppRoutes.RELIABLE_REMINDERS) {
+            reliableRemindersContent { navController.popBackStack() }
         }
 
         composable(
@@ -421,7 +518,13 @@ fun AttendanceNavHost(
                         }
                     }
                     OnboardingTimetableNavEvent.ToMainShell -> {
-                        navController.navigate(AppRoutes.MAIN_SHELL) {
+                        val targetRoute =
+                            if (resolvedNotificationsEnabled()) {
+                                AppRoutes.MAIN_SHELL
+                            } else {
+                                AppRoutes.notificationPermissionRoute(fromOnboarding = true)
+                            }
+                        navController.navigate(targetRoute) {
                             popUpTo(AppRoutes.ONBOARDING_GRAPH) {
                                 inclusive = true
                             }

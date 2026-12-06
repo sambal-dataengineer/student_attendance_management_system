@@ -10,6 +10,7 @@ import com.sambal.attendancetracker.domain.usecase.AnswerCheckIn
 import com.sambal.attendancetracker.domain.usecase.CalculateWhatIf
 import com.sambal.attendancetracker.domain.usecase.ChangeAnswer
 import com.sambal.attendancetracker.domain.usecase.EnsureCheckIns
+import com.sambal.attendancetracker.domain.usecase.NextClassEnd
 import com.sambal.attendancetracker.domain.usecase.ObserveCheckInHistory
 import com.sambal.attendancetracker.domain.usecase.ObservePendingCheckIns
 import com.sambal.attendancetracker.domain.usecase.ObserveStats
@@ -23,6 +24,24 @@ import java.time.Clock
 @Module
 @InstallIn(SingletonComponent::class)
 object UseCaseModule {
+    @Provides
+    fun provideNextClassEnd(
+        clock: Clock,
+        settingsRepository: SettingsRepository,
+        semesterRepository: SemesterRepository,
+        subjectRepository: SubjectRepository,
+        slotRepository: SlotRepository,
+        holidayRepository: HolidayRepository,
+    ): NextClassEnd =
+        NextClassEnd(
+            clock = clock,
+            settingsRepository = settingsRepository,
+            semesterRepository = semesterRepository,
+            subjectRepository = subjectRepository,
+            slotRepository = slotRepository,
+            holidayRepository = holidayRepository,
+        )
+
     @Provides
     fun provideEnsureCheckIns(
         clock: Clock,

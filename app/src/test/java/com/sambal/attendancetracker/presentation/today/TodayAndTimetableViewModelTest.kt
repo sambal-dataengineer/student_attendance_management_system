@@ -6,7 +6,9 @@ import com.sambal.attendancetracker.domain.model.AppSettings
 import com.sambal.attendancetracker.domain.model.AttendanceCount
 import com.sambal.attendancetracker.domain.model.SetupState
 import com.sambal.attendancetracker.domain.model.TargetStatus
+import com.sambal.attendancetracker.domain.schedule.AlarmScheduler
 import com.sambal.attendancetracker.domain.schedule.AppTime
+import com.sambal.attendancetracker.domain.schedule.CheckInNotificationCanceller
 import com.sambal.attendancetracker.domain.usecase.AnswerCheckIn
 import com.sambal.attendancetracker.domain.usecase.EnsureCheckIns
 import com.sambal.attendancetracker.domain.usecase.ObservePendingCheckIns
@@ -270,7 +272,14 @@ class TodayAndTimetableViewModelTest {
                     testSlot("tue-2", "s2", weekday = 1, LocalTime.of(9, 0), LocalTime.of(10, 40), weight = 2),
                 )
 
-            val viewModel = TimetableViewModel(mutableClock, semesterRepository, subjectRepository, slotRepository)
+            val viewModel =
+                TimetableViewModel(
+                    clock = mutableClock,
+                    semesterRepository = semesterRepository,
+                    subjectRepository = subjectRepository,
+                    slotRepository = slotRepository,
+                    alarmScheduler = AlarmScheduler {},
+                )
             val collectJob =
                 backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect() }
             advanceUntilIdle()
@@ -300,6 +309,9 @@ class TodayAndTimetableViewModelTest {
             assertEquals(listOf("Maths"), tuesdayAfter)
             collectJob.cancel()
         }
+
+    private val cancelledCheckInIds = mutableListOf<String>()
+    private var alarmRescheduleCount = 0
 
     private fun createTodayViewModel(): TodayViewModel =
         TodayViewModel(
@@ -335,5 +347,7 @@ class TodayAndTimetableViewModelTest {
                 ObservePendingCheckIns(
                     checkInRepository = checkInRepository,
                 ),
+            notificationCanceller = CheckInNotificationCanceller { cancelledCheckInIds.add(it) },
+            alarmScheduler = AlarmScheduler { alarmRescheduleCount += 1 },
         )
 }

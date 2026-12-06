@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.sambal.attendancetracker.domain.repository.SemesterRepository
 import com.sambal.attendancetracker.domain.repository.SlotRepository
 import com.sambal.attendancetracker.domain.repository.SubjectRepository
+import com.sambal.attendancetracker.domain.schedule.AlarmScheduler
 import com.sambal.attendancetracker.domain.schedule.AppTime
 import com.sambal.attendancetracker.domain.schedule.currentAppWeekday
 import com.sambal.attendancetracker.presentation.components.SlotDisplayItem
@@ -49,6 +50,7 @@ class TimetableViewModel
         semesterRepository: SemesterRepository,
         private val subjectRepository: SubjectRepository,
         private val slotRepository: SlotRepository,
+        private val alarmScheduler: AlarmScheduler,
     ) : ViewModel() {
         private val controls =
             MutableStateFlow(
@@ -129,6 +131,7 @@ class TimetableViewModel
             controls.update { it.copy(slotPendingDelete = null) }
             viewModelScope.launch {
                 slotRepository.archiveSlot(target.id)
+                alarmScheduler.rescheduleNextAlarm()
             }
         }
 

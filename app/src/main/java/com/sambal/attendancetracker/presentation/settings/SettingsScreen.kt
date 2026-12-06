@@ -1,19 +1,24 @@
 package com.sambal.attendancetracker.presentation.settings
 
 import android.content.res.Configuration
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -24,32 +29,55 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sambal.attendancetracker.BuildConfig
 import com.sambal.attendancetracker.R
 import com.sambal.attendancetracker.presentation.components.PeriodLengthSelector
 import com.sambal.attendancetracker.presentation.components.TargetPercentSelector
+import com.sambal.attendancetracker.presentation.notifications.areAppNotificationsEnabled
 import com.sambal.attendancetracker.presentation.theme.AttendanceTrackerTheme
 
 private val SCREEN_PADDING = 20.dp
+private val CARD_PADDING = 16.dp
 private val ITEM_GAP = 12.dp
+private val CARD_GAP = 4.dp
 private val SECTION_GAP = 24.dp
+private val MIN_TOUCH_HEIGHT = 48.dp
 private const val ZERO_INSET = 0
+
+const val TEST_TAG_SETTINGS_RELIABLE_REMINDERS = "settings_reliable_reminders"
+const val TEST_TAG_SETTINGS_ALLOW_NOTIFICATIONS = "settings_allow_notifications"
 
 @Composable
 fun SettingsRoute(
     modifier: Modifier = Modifier,
+    onOpenReliableReminders: () -> Unit = {},
+    onOpenNotificationPermission: () -> Unit = {},
+    areNotificationsEnabled: (() -> Boolean)? = null,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val savedMessage = stringResource(R.string.settings_saved_confirmation)
+    val context = LocalContext.current
+    val resolvedNotificationsEnabled = areNotificationsEnabled ?: { areAppNotificationsEnabled(context) }
+    var notificationsEnabled by remember { mutableStateOf(resolvedNotificationsEnabled()) }
+
+    LifecycleResumeEffect(context, areNotificationsEnabled) {
+        notificationsEnabled = resolvedNotificationsEnabled()
+        onPauseOrDispose {}
+    }
 
     LaunchedEffect(viewModel, savedMessage) {
         viewModel.events.collect { event ->
@@ -74,6 +102,9 @@ fun SettingsRoute(
         onCustomInputChange = viewModel::onCustomPeriodInputChange,
         onTargetValueChange = { percent -> viewModel.onTargetPercentChange(percent, commit = false) },
         onTargetValueCommit = { percent -> viewModel.onTargetPercentChange(percent, commit = true) },
+        notificationsEnabled = notificationsEnabled,
+        onOpenReliableReminders = onOpenReliableReminders,
+        onOpenNotificationPermission = onOpenNotificationPermission,
         modifier = modifier,
     )
 }
@@ -90,6 +121,9 @@ fun SettingsScreen(
     onTargetValueChange: (Int) -> Unit,
     onTargetValueCommit: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    notificationsEnabled: Boolean = true,
+    onOpenReliableReminders: () -> Unit = {},
+    onOpenNotificationPermission: () -> Unit = {},
 ) {
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -144,6 +178,54 @@ fun SettingsScreen(
                 onValueCommit = onTargetValueCommit,
             )
 
+            Spacer(modifier = Modifier.height(SECTION_GAP))
+            HorizontalDivider()
+            Spacer(modifier = Modifier.height(SECTION_GAP))
+
+            Text(
+                text = stringResource(R.string.settings_reminders_section),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(modifier = Modifier.height(ITEM_GAP))
+            if (!notificationsEnabled) {
+                OutlinedButton(
+                    onClick = onOpenNotificationPermission,
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = MIN_TOUCH_HEIGHT)
+                            .testTag(TEST_TAG_SETTINGS_ALLOW_NOTIFICATIONS),
+                ) {
+                    Text(text = stringResource(R.string.settings_turn_on_notifications))
+                }
+                Spacer(modifier = Modifier.height(ITEM_GAP))
+            }
+            ElevatedCard(
+                onClick = onOpenReliableReminders,
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = MIN_TOUCH_HEIGHT)
+                        .testTag(TEST_TAG_SETTINGS_RELIABLE_REMINDERS),
+            ) {
+                Column(
+                    modifier = Modifier.padding(CARD_PADDING),
+                    verticalArrangement = Arrangement.spacedBy(CARD_GAP),
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_reliable_reminders_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_reliable_reminders_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
             Spacer(modifier = Modifier.weight(1f))
             Spacer(modifier = Modifier.height(SECTION_GAP))
 
@@ -171,6 +253,7 @@ private fun SettingsScreenPreview() {
                 onCustomInputChange = {},
                 onTargetValueChange = {},
                 onTargetValueCommit = {},
+                notificationsEnabled = false,
             )
         }
     }

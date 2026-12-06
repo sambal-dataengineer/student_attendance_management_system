@@ -12,6 +12,7 @@ import com.sambal.attendancetracker.domain.repository.SemesterRepository
 import com.sambal.attendancetracker.domain.repository.SettingsRepository
 import com.sambal.attendancetracker.domain.repository.SlotRepository
 import com.sambal.attendancetracker.domain.repository.SubjectRepository
+import com.sambal.attendancetracker.domain.schedule.AlarmScheduler
 import com.sambal.attendancetracker.domain.schedule.AppTime
 import com.sambal.attendancetracker.presentation.components.SlotDisplayItem
 import com.sambal.attendancetracker.presentation.components.toDisplayItems
@@ -67,6 +68,7 @@ class OnboardingTimetableViewModel
         private val onboardingProgressStore: OnboardingProgressStore,
         private val subjectRepository: SubjectRepository,
         private val slotRepository: SlotRepository,
+        private val alarmScheduler: AlarmScheduler,
     ) : ViewModel() {
         private val _uiState = MutableStateFlow(OnboardingTimetableUiState())
         val uiState: StateFlow<OnboardingTimetableUiState> = _uiState.asStateFlow()
@@ -259,6 +261,7 @@ class OnboardingTimetableViewModel
                     setupNextWeekday = AppTime.SUNDAY,
                 )
                 onboardingProgressStore.markSetupComplete()
+                alarmScheduler.rescheduleNextAlarm()
                 _uiState.update { it.copy(isSaving = false) }
                 _navEvents.emit(OnboardingTimetableNavEvent.ToMainShell)
             }

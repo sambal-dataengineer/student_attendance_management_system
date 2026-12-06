@@ -16,6 +16,7 @@ import com.sambal.attendancetracker.domain.repository.SemesterRepository
 import com.sambal.attendancetracker.domain.repository.SettingsRepository
 import com.sambal.attendancetracker.domain.repository.SlotRepository
 import com.sambal.attendancetracker.domain.repository.SubjectRepository
+import com.sambal.attendancetracker.domain.schedule.AlarmScheduler
 import com.sambal.attendancetracker.domain.schedule.TimeRange
 import com.sambal.attendancetracker.domain.text.CleanNameResult
 import com.sambal.attendancetracker.domain.text.TextHygiene
@@ -70,6 +71,7 @@ class OnboardingTimetableViewModelTest {
             onboardingProgressStore = progressStore,
             subjectRepository = subjectRepository,
             slotRepository = slotRepository,
+            alarmScheduler = AlarmScheduler {},
         )
 
     @Test

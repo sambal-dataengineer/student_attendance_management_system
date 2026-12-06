@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.sambal.attendancetracker.domain.model.Answer
 import com.sambal.attendancetracker.domain.repository.SemesterRepository
 import com.sambal.attendancetracker.domain.repository.SubjectRepository
+import com.sambal.attendancetracker.domain.schedule.CheckInNotificationCanceller
 import com.sambal.attendancetracker.domain.schedule.TimeFormatter
 import com.sambal.attendancetracker.domain.usecase.ChangeAnswer
 import com.sambal.attendancetracker.domain.usecase.ChangeAnswerResult
@@ -70,6 +71,7 @@ class HistoryViewModel
         observeCheckInHistory: ObserveCheckInHistory,
         private val changeAnswer: ChangeAnswer,
         private val undoLastAnswer: UndoLastAnswer,
+        private val notificationCanceller: CheckInNotificationCanceller,
     ) : ViewModel() {
         private val editingItemIdFlow = MutableStateFlow<String?>(null)
         private val eventsChannel = Channel<HistoryEvent>(Channel.BUFFERED)
@@ -134,16 +136,20 @@ class HistoryViewModel
             editingItemIdFlow.value = null
             viewModelScope.launch {
                 when (changeAnswer(checkInId = checkInId, newAnswer = newAnswer, now = clock.instant())) {
-                    is ChangeAnswerResult.Changed ->
+                    is ChangeAnswerResult.Changed -> {
+                        notificationCanceller.cancelForCheckIn(checkInId)
                         eventsChannel.send(
                             HistoryEvent.ShowAnswerChanged(
                                 subjectName = subjectName,
                                 newAnswer = newAnswer,
                             ),
                         )
+                    }
+                    is ChangeAnswerResult.Unchanged -> {
+                        notificationCanceller.cancelForCheckIn(checkInId)
+                    }
                     is ChangeAnswerResult.RejectedHoliday ->
                         eventsChannel.send(HistoryEvent.ShowHolidayRejected)
-                    is ChangeAnswerResult.Unchanged,
                     ChangeAnswerResult.NotFoundOrUnanswered,
                     is ChangeAnswerResult.InvalidAnswer,
                     -> Unit

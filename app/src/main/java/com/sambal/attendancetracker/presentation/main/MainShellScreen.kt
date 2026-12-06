@@ -14,6 +14,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -73,10 +74,13 @@ enum class MainTab(
 @Composable
 fun MainShellScreen(
     modifier: Modifier = Modifier,
+    openTodaySignal: Int = 0,
     onAddClass: (weekday: Int) -> Unit = {},
     onEditClass: (weekday: Int, slotId: String, focus: String) -> Unit = { _, _, _ -> },
     onOpenPending: () -> Unit = {},
     onOpenHistory: () -> Unit = {},
+    onOpenReliableReminders: () -> Unit = {},
+    onOpenNotificationPermission: () -> Unit = {},
     todayTabContent: @Composable (
         onOpenPending: () -> Unit,
         onOpenHistory: () -> Unit,
@@ -96,11 +100,28 @@ fun MainShellScreen(
         )
     },
     statsTabContent: @Composable () -> Unit = { StatsRoute() },
-    settingsTabContent: @Composable () -> Unit = { SettingsRoute() },
+    settingsTabContent: @Composable () -> Unit = {
+        SettingsRoute(
+            onOpenReliableReminders = onOpenReliableReminders,
+            onOpenNotificationPermission = onOpenNotificationPermission,
+        )
+    },
 ) {
     val tabNavController = rememberNavController()
     val backStackEntry by tabNavController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
+
+    LaunchedEffect(openTodaySignal) {
+        if (openTodaySignal > 0) {
+            tabNavController.navigate(AppRoutes.TAB_TODAY) {
+                popUpTo(tabNavController.graph.findStartDestination().id) {
+                    saveState = true
+                }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),

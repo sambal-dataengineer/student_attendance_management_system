@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.sambal.attendancetracker.domain.model.Answer
 import com.sambal.attendancetracker.domain.repository.SemesterRepository
 import com.sambal.attendancetracker.domain.repository.SubjectRepository
+import com.sambal.attendancetracker.domain.schedule.CheckInNotificationCanceller
 import com.sambal.attendancetracker.domain.schedule.TimeFormatter
 import com.sambal.attendancetracker.domain.usecase.AnswerCheckIn
 import com.sambal.attendancetracker.domain.usecase.AnswerCheckInResult
@@ -66,6 +67,7 @@ class PendingViewModel
         observePendingCheckIns: ObservePendingCheckIns,
         private val answerCheckIn: AnswerCheckIn,
         private val undoLastAnswer: UndoLastAnswer,
+        private val notificationCanceller: CheckInNotificationCanceller,
     ) : ViewModel() {
         private val nowFlow = MutableStateFlow(clock.instant())
         private val eventsChannel = Channel<PendingEvent>(Channel.BUFFERED)
@@ -119,12 +121,19 @@ class PendingViewModel
         ) {
             viewModelScope.launch {
                 when (val result = answerCheckIn(checkInId = checkInId, answer = answer, now = clock.instant())) {
-                    is AnswerCheckInResult.Recorded -> eventsChannel.send(PendingEvent.ShowUndoSnackbar)
-                    is AnswerCheckInResult.AlreadyDifferent ->
+                    is AnswerCheckInResult.Recorded -> {
+                        notificationCanceller.cancelForCheckIn(checkInId)
+                        eventsChannel.send(PendingEvent.ShowUndoSnackbar)
+                    }
+                    is AnswerCheckInResult.AlreadyDifferent -> {
+                        notificationCanceller.cancelForCheckIn(checkInId)
                         eventsChannel.send(PendingEvent.ShowAlreadyAnswered(result.existingAnswer))
+                    }
+                    is AnswerCheckInResult.AlreadySame -> {
+                        notificationCanceller.cancelForCheckIn(checkInId)
+                    }
                     is AnswerCheckInResult.RejectedHoliday ->
                         eventsChannel.send(PendingEvent.ShowHolidayRejected)
-                    is AnswerCheckInResult.AlreadySame,
                     AnswerCheckInResult.NotFound,
                     is AnswerCheckInResult.InvalidAnswer,
                     -> Unit

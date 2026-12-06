@@ -4,6 +4,7 @@ import com.sambal.attendancetracker.domain.model.Answer
 import com.sambal.attendancetracker.domain.model.CheckIn
 import com.sambal.attendancetracker.domain.model.CheckInStatus
 import com.sambal.attendancetracker.domain.model.EventType
+import com.sambal.attendancetracker.domain.schedule.CheckInNotificationCanceller
 import com.sambal.attendancetracker.domain.schedule.TimeRange
 import com.sambal.attendancetracker.domain.usecase.AnswerCheckIn
 import com.sambal.attendancetracker.domain.usecase.ChangeAnswer
@@ -77,6 +78,7 @@ class PendingAndHistoryViewModelTest {
                     ),
                 )
 
+            val cancelledIds = mutableListOf<String>()
             val viewModel =
                 PendingViewModel(
                     clock = clock,
@@ -85,6 +87,7 @@ class PendingAndHistoryViewModelTest {
                     observePendingCheckIns = ObservePendingCheckIns(checkInRepository),
                     answerCheckIn = AnswerCheckIn(clock, checkInRepository, holidayRepository),
                     undoLastAnswer = UndoLastAnswer(clock, checkInRepository),
+                    notificationCanceller = CheckInNotificationCanceller { cancelledIds.add(it) },
                 )
             val job = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect() }
             advanceUntilIdle()
@@ -97,6 +100,7 @@ class PendingAndHistoryViewModelTest {
 
             viewModel.onAnswerCheckIn("ci-newest", Answer.ATTENDED)
             advanceUntilIdle()
+            assertEquals(listOf("ci-newest"), cancelledIds)
             assertEquals(
                 listOf("ci-older"),
                 viewModel.uiState.value.items
@@ -184,6 +188,7 @@ class PendingAndHistoryViewModelTest {
             observeCheckInHistory = ObserveCheckInHistory(checkInRepository),
             changeAnswer = ChangeAnswer(clock, checkInRepository, holidayRepository),
             undoLastAnswer = UndoLastAnswer(clock, checkInRepository),
+            notificationCanceller = CheckInNotificationCanceller {},
         )
 
     private fun checkIn(

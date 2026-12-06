@@ -224,4 +224,46 @@
     <string name="settings_target_section">Target attendance</string>
     <string name="settings_saved_confirmation">Changes saved</string>
     <string name="settings_app_version">Version %1$s</string>
+    <string name="settings_reminders_section">Notifications &amp; reminders</string>
+    <string name="settings_reliable_reminders_title">Reliable reminders</string>
+    <string name="settings_reliable_reminders_subtitle">Permissions, battery guide, and delay log</string>
+    <string name="settings_turn_on_notifications">Allow notifications</string>
+
+    <!-- Notifications & reliable reminders -->
+    <string name="notification_checkin_title">Attendance check-in</string>
+    <string name="notification_channel_class_checkins_name">Class check-ins</string>
+    <string name="notification_channel_class_checkins_desc">Asks if you attended right when each class ends</string>
+    <string name="notification_channel_reminders_name">Reminders</string>
+    <string name="notification_channel_reminders_desc">Follow-up attendance reminders</string>
+
+    <string name="notification_permission_title">Class-end reminders</string>
+    <string name="notification_permission_body">Allow notifications so I can ask you right when each class ends.</string>
+    <string name="notification_permission_allow">Allow</string>
+    <string name="notification_permission_not_now">Not now</string>
+
+    <string name="notifications_off_banner_title">Notifications are off</string>
+    <string name="notifications_off_banner_body">Turn them on to answer when classes end, or keep answering in-app anytime.</string>
+    <string name="notifications_off_banner_action">Notification settings</string>
+    <string name="notifications_off_banner_dismiss_cd">Dismiss</string>
+
+    <string name="reliable_reminders_title">Reliable reminders</string>
+    <string name="reliable_reminders_status_on">On</string>
+    <string name="reliable_reminders_status_off">Off</string>
+    <string name="reliable_reminders_notifications_label">Notifications: %1$s</string>
+    <string name="reliable_reminders_notifications_button">Notification settings</string>
+    <string name="reliable_reminders_exact_timing_label">Exact timing: %1$s</string>
+    <string name="reliable_reminders_exact_timing_button">Exact alarm settings</string>
+    <string name="reliable_reminders_exact_timing_legacy">Always enabled on this Android version.</string>
+    <string name="reliable_reminders_battery_title">Battery &amp; background activity</string>
+    <string name="reliable_reminders_battery_body">Phones like Vivo (FuntouchOS) may delay reminders unless background execution is allowed:\n• Set Battery usage to Unrestricted\n• Turn on Allow background activity\n• Turn on Autostart (if available)\n\nForce-stopping the app cancels scheduled alarms until you open the app again.</string>
+    <string name="reliable_reminders_app_settings_button">App info settings</string>
+    <string name="reliable_reminders_battery_settings_button">Battery optimization settings</string>
+    <string name="reliable_reminders_diagnostics_title">Delivery diagnostics</string>
+    <string name="reliable_reminders_diagnostics_empty">No delivered notifications logged yet.</string>
+    <string name="reliable_reminders_diagnostics_summary">Last %1$d notifications · Avg delay: %2$s · Max delay: %3$s</string>
+    <string name="reliable_reminders_diagnostics_recent_header">Last %1$d entries</string>
+    <string name="reliable_reminders_diagnostics_entry">Scheduled %1$s · Delivered %2$s · Delay %3$s</string>
+    <string name="reliable_reminders_delay_ms">%1$d ms</string>
+    <string name="reliable_reminders_delay_sec">%1$.1f s</string>
+    <string name="reliable_reminders_delay_min_sec">%1$d min %2$d s</string>
 </resources>

@@ -11,6 +11,7 @@ import com.sambal.attendancetracker.domain.model.ClassSlot
 import com.sambal.attendancetracker.domain.model.EventSource
 import com.sambal.attendancetracker.domain.model.EventType
 import com.sambal.attendancetracker.domain.model.Holiday
+import com.sambal.attendancetracker.domain.model.NotificationLogEntry
 import com.sambal.attendancetracker.domain.model.OpeningBalance
 import com.sambal.attendancetracker.domain.model.Semester
 import com.sambal.attendancetracker.domain.model.SetupState
@@ -19,6 +20,7 @@ import com.sambal.attendancetracker.domain.model.SubjectWithBalance
 import com.sambal.attendancetracker.domain.repository.AttendanceEventRepository
 import com.sambal.attendancetracker.domain.repository.CheckInRepository
 import com.sambal.attendancetracker.domain.repository.HolidayRepository
+import com.sambal.attendancetracker.domain.repository.NotificationLogRepository
 import com.sambal.attendancetracker.domain.repository.SemesterRepository
 import com.sambal.attendancetracker.domain.repository.SettingsRepository
 import com.sambal.attendancetracker.domain.repository.SlotRepository
@@ -432,3 +434,19 @@ internal fun testSlot(
         updatedAt = createdAt,
         createdAt = createdAt,
     )
+
+internal class FakeNotificationLogRepository : NotificationLogRepository {
+    val flow = MutableStateFlow<List<NotificationLogEntry>>(emptyList())
+
+    override suspend fun insert(entry: NotificationLogEntry) {
+        flow.value = flow.value + entry
+    }
+
+    override suspend fun getForCheckIn(checkInId: String): List<NotificationLogEntry> =
+        flow.value.filter { it.checkInId == checkInId }
+
+    override fun observeRecent(limit: Int): Flow<List<NotificationLogEntry>> =
+        flow.map { entries ->
+            entries.sortedByDescending { it.deliveredAt }.take(limit)
+        }
+}

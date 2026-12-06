@@ -250,6 +250,7 @@ class TimetableAndTodayUiTest {
                     subjectRepository = subjectRepository,
                     slotRepository = slotRepository,
                     settingsRepository = settingsRepository,
+                    alarmScheduler = {},
                 )
             }
 
@@ -307,6 +308,7 @@ class TimetableAndTodayUiTest {
                     subjectRepository = subjectRepository,
                     slotRepository = slotRepository,
                     settingsRepository = settingsRepository,
+                    alarmScheduler = {},
                 )
             }
 
@@ -577,6 +579,7 @@ class TimetableAndTodayUiTest {
                 onboardingProgressStore = progressStore,
                 subjectRepository = subjectRepository,
                 slotRepository = slotRepository,
+                alarmScheduler = {},
             )
         val ensureCheckIns =
             EnsureCheckIns(
@@ -604,6 +607,8 @@ class TimetableAndTodayUiTest {
                 answerCheckIn = answerCheckIn,
                 undoLastAnswer = undoLastAnswer,
                 observePendingCheckIns = ObservePendingCheckIns(checkInRepository),
+                notificationCanceller = {},
+                alarmScheduler = {},
             )
         val timetableViewModel =
             TimetableViewModel(
@@ -611,6 +616,7 @@ class TimetableAndTodayUiTest {
                 semesterRepository = semesterRepository,
                 subjectRepository = subjectRepository,
                 slotRepository = slotRepository,
+                alarmScheduler = {},
             )
         val statsViewModel =
             StatsViewModel(
@@ -632,6 +638,7 @@ class TimetableAndTodayUiTest {
                 observePendingCheckIns = ObservePendingCheckIns(checkInRepository),
                 answerCheckIn = answerCheckIn,
                 undoLastAnswer = undoLastAnswer,
+                notificationCanceller = {},
             )
         val historyViewModel =
             HistoryViewModel(
@@ -641,12 +648,14 @@ class TimetableAndTodayUiTest {
                 observeCheckInHistory = ObserveCheckInHistory(checkInRepository),
                 changeAnswer = changeAnswer,
                 undoLastAnswer = undoLastAnswer,
+                notificationCanceller = {},
             )
         val settingsViewModel = SettingsViewModel(settingsRepository)
 
         composeRule.setContent {
             AttendanceTrackerTheme {
                 AttendanceAppRoot(
+                    areNotificationsEnabled = { true },
                     rootViewModel = rootViewModel,
                     onboardingViewModelProvider = { _, _ -> onboardingViewModel },
                     onboardingTimetableViewModelProvider = { _, _ -> timetableSetupViewModel },
@@ -654,6 +663,7 @@ class TimetableAndTodayUiTest {
                         TodayRoute(
                             onOpenPending = openPending,
                             onOpenHistory = openHistory,
+                            areNotificationsEnabled = { true },
                             viewModel = todayViewModel,
                         )
                     },
@@ -665,7 +675,14 @@ class TimetableAndTodayUiTest {
                         )
                     },
                     statsTabContent = { StatsRoute(viewModel = statsViewModel) },
-                    settingsTabContent = { SettingsRoute(viewModel = settingsViewModel) },
+                    settingsTabContent = { openReliable, openPermission ->
+                        SettingsRoute(
+                            onOpenReliableReminders = openReliable,
+                            onOpenNotificationPermission = openPermission,
+                            areNotificationsEnabled = { true },
+                            viewModel = settingsViewModel,
+                        )
+                    },
                     pendingScreenContent = { onBack ->
                         PendingRoute(
                             onNavigateBack = onBack,
@@ -698,6 +715,7 @@ class TimetableAndTodayUiTest {
                                 subjectRepository = subjectRepository,
                                 slotRepository = slotRepository,
                                 settingsRepository = settingsRepository,
+                                alarmScheduler = {},
                             )
                         AddEditClassRoute(onNavigateBack = onBack, viewModel = vm)
                     },

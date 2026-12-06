@@ -18,6 +18,7 @@ import com.sambal.attendancetracker.domain.repository.SemesterRepository
 import com.sambal.attendancetracker.domain.repository.SettingsRepository
 import com.sambal.attendancetracker.domain.repository.SlotRepository
 import com.sambal.attendancetracker.domain.repository.SubjectRepository
+import com.sambal.attendancetracker.domain.schedule.AlarmScheduler
 import com.sambal.attendancetracker.domain.schedule.AppTime
 import com.sambal.attendancetracker.domain.schedule.SlotRange
 import com.sambal.attendancetracker.domain.schedule.TimeFormatter
@@ -179,6 +180,7 @@ class AddEditClassViewModel
         private val subjectRepository: SubjectRepository,
         private val slotRepository: SlotRepository,
         settingsRepository: SettingsRepository,
+        private val alarmScheduler: AlarmScheduler,
     ) : ViewModel() {
         val weekday: Int =
             (savedStateHandle.get<Int>(ARG_WEEKDAY) ?: AppTime.MONDAY)
@@ -444,6 +446,7 @@ class AddEditClassViewModel
                     semesterRepository = semesterRepository,
                     subjectRepository = subjectRepository,
                     slotRepository = slotRepository,
+                    alarmScheduler = alarmScheduler,
                     savedStateHandle = savedStateHandle,
                     ephemeralState = ephemeralState,
                     onSaved = { _events.emit(AddEditClassEvent.Saved) },
@@ -690,6 +693,7 @@ private fun persistClassSlot(
     semesterRepository: SemesterRepository,
     subjectRepository: SubjectRepository,
     slotRepository: SlotRepository,
+    alarmScheduler: AlarmScheduler,
     savedStateHandle: SavedStateHandle,
     ephemeralState: MutableStateFlow<EphemeralValidationState>,
     onSaved: suspend () -> Unit,
@@ -711,6 +715,7 @@ private fun persistClassSlot(
                     }
                 slotRepository.createSlot(subjectId, weekday, timeRange, weight)
             }
+            alarmScheduler.rescheduleNextAlarm()
             onSaved()
         } catch (_: DuplicateSubjectException) {
             savedStateHandle[AddEditClassViewModel.KEY_DUPLICATE_DISMISSED] = false

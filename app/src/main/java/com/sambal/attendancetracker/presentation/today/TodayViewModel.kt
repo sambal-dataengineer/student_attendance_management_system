@@ -14,7 +14,9 @@ import com.sambal.attendancetracker.domain.repository.SemesterRepository
 import com.sambal.attendancetracker.domain.repository.SettingsRepository
 import com.sambal.attendancetracker.domain.repository.SlotRepository
 import com.sambal.attendancetracker.domain.repository.SubjectRepository
+import com.sambal.attendancetracker.domain.schedule.AlarmScheduler
 import com.sambal.attendancetracker.domain.schedule.AppTime
+import com.sambal.attendancetracker.domain.schedule.CheckInNotificationCanceller
 import com.sambal.attendancetracker.domain.schedule.appWeekday
 import com.sambal.attendancetracker.domain.usecase.AnswerCheckIn
 import com.sambal.attendancetracker.domain.usecase.AnswerCheckInResult
@@ -46,6 +48,7 @@ data class TodayUiState(
     val weekday: Int = AppTime.MONDAY,
     val isHolidayToday: Boolean = false,
     val pendingCount: Int = 0,
+    val isNotificationBannerDismissed: Boolean = false,
     val classes: List<TodayClassItem> = emptyList(),
 )
 
@@ -90,8 +93,11 @@ class TodayViewModel
         private val answerCheckIn: AnswerCheckIn,
         private val undoLastAnswer: UndoLastAnswer,
         observePendingCheckIns: ObservePendingCheckIns,
+        private val notificationCanceller: CheckInNotificationCanceller,
+        private val alarmScheduler: AlarmScheduler,
     ) : ViewModel() {
         private val nowFlow = MutableStateFlow(clock.instant())
+        private val notificationBannerDismissedFlow = MutableStateFlow(false)
         private val eventsChannel = Channel<TodayEvent>(Channel.BUFFERED)
         val events: Flow<TodayEvent> = eventsChannel.receiveAsFlow()
 
@@ -139,7 +145,8 @@ class TodayViewModel
                 semesterSnapshotFlow,
                 settingsRepository.observeSettings(),
                 holidayDatesFlow,
-            ) { dateInputs, semesterSnapshot, settings: AppSettings, holidayDates ->
+                notificationBannerDismissedFlow,
+            ) { dateInputs, semesterSnapshot, settings: AppSettings, holidayDates, bannerDismissed ->
                 val items =
                     buildTodayClassItems(
                         todayDate = dateInputs.date,
@@ -155,6 +162,7 @@ class TodayViewModel
                     weekday = dateInputs.date.appWeekday(),
                     isHolidayToday = dateInputs.date in holidayDates,
                     pendingCount = dateInputs.pendingCount,
+                    isNotificationBannerDismissed = bannerDismissed,
                     classes = items,
                 )
             }.stateIn(
@@ -182,18 +190,35 @@ class TodayViewModel
             }
         }
 
+        fun onDismissNotificationBanner() {
+            notificationBannerDismissedFlow.value = true
+        }
+
+        fun onNotificationPermissionGranted() {
+            viewModelScope.launch {
+                alarmScheduler.rescheduleNextAlarm()
+            }
+        }
+
         fun onAnswerCheckIn(
             checkInId: String,
             answer: Answer,
         ) {
             viewModelScope.launch {
                 when (val result = answerCheckIn(checkInId = checkInId, answer = answer, now = clock.instant())) {
-                    is AnswerCheckInResult.Recorded -> eventsChannel.send(TodayEvent.ShowUndoSnackbar)
-                    is AnswerCheckInResult.AlreadyDifferent ->
+                    is AnswerCheckInResult.Recorded -> {
+                        notificationCanceller.cancelForCheckIn(checkInId)
+                        eventsChannel.send(TodayEvent.ShowUndoSnackbar)
+                    }
+                    is AnswerCheckInResult.AlreadyDifferent -> {
+                        notificationCanceller.cancelForCheckIn(checkInId)
                         eventsChannel.send(TodayEvent.ShowAlreadyAnswered(result.existingAnswer))
+                    }
+                    is AnswerCheckInResult.AlreadySame -> {
+                        notificationCanceller.cancelForCheckIn(checkInId)
+                    }
                     is AnswerCheckInResult.RejectedHoliday ->
                         eventsChannel.send(TodayEvent.ShowHolidayRejected)
-                    is AnswerCheckInResult.AlreadySame,
                     AnswerCheckInResult.NotFound,
                     is AnswerCheckInResult.InvalidAnswer,
                     -> Unit

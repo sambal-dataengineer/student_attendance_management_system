@@ -19,7 +19,10 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -32,11 +35,15 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -60,6 +67,8 @@ import com.sambal.attendancetracker.presentation.components.StatusEmojiIcon
 import com.sambal.attendancetracker.presentation.components.checkInConfirmationText
 import com.sambal.attendancetracker.presentation.components.checkInPromptText
 import com.sambal.attendancetracker.presentation.components.weekdayFullNameRes
+import com.sambal.attendancetracker.presentation.notifications.areAppNotificationsEnabled
+import com.sambal.attendancetracker.presentation.notifications.openAppNotificationSettings
 import com.sambal.attendancetracker.presentation.theme.AttendanceTrackerTheme
 import kotlinx.coroutines.delay
 import java.time.LocalTime
@@ -81,21 +90,32 @@ private const val CHECK_IN_TICK_SECONDS = 30
 const val TEST_TAG_TODAY_PENDING_BUTTON = "today_pending_button"
 const val TEST_TAG_TODAY_PENDING_BADGE = "today_pending_badge"
 const val TEST_TAG_TODAY_HISTORY_BUTTON = "today_history_button"
+const val TEST_TAG_NOTIFICATIONS_OFF_BANNER = "notifications_off_banner"
+const val TEST_TAG_DISMISS_NOTIFICATIONS_BANNER = "dismiss_notifications_banner"
 
 @Composable
 fun TodayRoute(
     modifier: Modifier = Modifier,
     onOpenPending: () -> Unit = {},
     onOpenHistory: () -> Unit = {},
+    areNotificationsEnabled: (() -> Boolean)? = null,
     viewModel: TodayViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current
+    val resolvedNotificationsEnabled = areNotificationsEnabled ?: { areAppNotificationsEnabled(context) }
     val resources = LocalResources.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    var notificationsEnabled by remember { mutableStateOf(resolvedNotificationsEnabled()) }
 
-    LifecycleResumeEffect(viewModel) {
+    LifecycleResumeEffect(viewModel, context, areNotificationsEnabled) {
         viewModel.refreshToday()
+        val nowEnabled = resolvedNotificationsEnabled()
+        if (!notificationsEnabled && nowEnabled) {
+            viewModel.onNotificationPermissionGranted()
+        }
+        notificationsEnabled = nowEnabled
         onPauseOrDispose {}
     }
 
@@ -147,6 +167,9 @@ fun TodayRoute(
         onOpenPending = onOpenPending,
         onOpenHistory = onOpenHistory,
         onAnswerCheckIn = viewModel::onAnswerCheckIn,
+        showNotificationsOffBanner = !notificationsEnabled && !uiState.isNotificationBannerDismissed,
+        onDismissNotificationsBanner = viewModel::onDismissNotificationBanner,
+        onOpenNotificationSettings = { openAppNotificationSettings(context) },
         modifier = modifier,
     )
 }
@@ -160,6 +183,9 @@ fun TodayScreen(
     onOpenHistory: () -> Unit,
     onAnswerCheckIn: (checkInId: String, answer: Answer) -> Unit,
     modifier: Modifier = Modifier,
+    showNotificationsOffBanner: Boolean = false,
+    onDismissNotificationsBanner: () -> Unit = {},
+    onOpenNotificationSettings: () -> Unit = {},
 ) {
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -173,44 +199,116 @@ fun TodayScreen(
             )
         },
     ) { innerPadding ->
-        if (state.isLoaded && state.classes.isEmpty()) {
-            TodayEmptyState(
-                isHolidayToday = state.isHolidayToday,
-                modifier = Modifier.padding(innerPadding),
-            )
-        } else {
-            LazyColumn(
-                modifier =
-                    Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding),
-                contentPadding = PaddingValues(LIST_PADDING),
-                verticalArrangement = Arrangement.spacedBy(ITEM_SPACING),
-            ) {
-                if (state.isHolidayToday) {
-                    item(key = "holiday_banner") {
-                        HolidayBannerCard()
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+        ) {
+            if (showNotificationsOffBanner) {
+                NotificationsOffBanner(
+                    onOpenSettings = onOpenNotificationSettings,
+                    onDismiss = onDismissNotificationsBanner,
+                    modifier = Modifier.padding(horizontal = LIST_PADDING, vertical = CARD_INNER_GAP),
+                )
+            }
+            if (state.isLoaded && state.classes.isEmpty()) {
+                TodayEmptyState(
+                    isHolidayToday = state.isHolidayToday,
+                    modifier = Modifier.weight(1f),
+                )
+            } else {
+                LazyColumn(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                    contentPadding = PaddingValues(LIST_PADDING),
+                    verticalArrangement = Arrangement.spacedBy(ITEM_SPACING),
+                ) {
+                    if (state.isHolidayToday) {
+                        item(key = "holiday_banner") {
+                            HolidayBannerCard()
+                        }
+                    }
+                    item(key = "header") {
+                        Text(
+                            text = stringResource(weekdayFullNameRes(state.weekday)),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    items(
+                        items = state.classes,
+                        key = { it.key },
+                    ) { item ->
+                        TodayClassCard(
+                            item = item,
+                            onAnswer = { answer ->
+                                val id = item.checkInId ?: return@TodayClassCard
+                                onAnswerCheckIn(id, answer)
+                            },
+                        )
                     }
                 }
-                item(key = "header") {
-                    Text(
-                        text = stringResource(weekdayFullNameRes(state.weekday)),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary,
+            }
+        }
+    }
+}
+
+@Composable
+private fun NotificationsOffBanner(
+    onOpenSettings: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .testTag(TEST_TAG_NOTIFICATIONS_OFF_BANNER),
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        shape = MaterialTheme.shapes.medium,
+    ) {
+        Column(
+            modifier = Modifier.padding(CARD_PADDING),
+            verticalArrangement = Arrangement.spacedBy(CARD_INNER_GAP),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = stringResource(R.string.notifications_off_banner_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(
+                    onClick = onDismiss,
+                    modifier =
+                        Modifier
+                            .heightIn(min = MIN_TOUCH_HEIGHT)
+                            .testTag(TEST_TAG_DISMISS_NOTIFICATIONS_BANNER),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_close),
+                        contentDescription = stringResource(R.string.notifications_off_banner_dismiss_cd),
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
                     )
                 }
-                items(
-                    items = state.classes,
-                    key = { it.key },
-                ) { item ->
-                    TodayClassCard(
-                        item = item,
-                        onAnswer = { answer ->
-                            val id = item.checkInId ?: return@TodayClassCard
-                            onAnswerCheckIn(id, answer)
-                        },
-                    )
-                }
+            }
+            Text(
+                text = stringResource(R.string.notifications_off_banner_body),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+            OutlinedButton(
+                onClick = onOpenSettings,
+                modifier = Modifier.heightIn(min = MIN_TOUCH_HEIGHT),
+            ) {
+                Text(text = stringResource(R.string.notifications_off_banner_action))
             }
         }
     }

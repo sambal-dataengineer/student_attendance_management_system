@@ -27,6 +27,13 @@ object AppRoutes {
 
     const val CHECKIN_PENDING = "checkin/pending"
     const val CHECKIN_HISTORY = "checkin/history"
+    const val ARG_FROM_ONBOARDING = "fromOnboarding"
+    const val NOTIFICATION_PERMISSION =
+        "notifications/permission?$ARG_FROM_ONBOARDING={$ARG_FROM_ONBOARDING}"
+    const val RELIABLE_REMINDERS = "settings/reliable_reminders"
+
+    fun notificationPermissionRoute(fromOnboarding: Boolean): String =
+        "notifications/permission?$ARG_FROM_ONBOARDING=$fromOnboarding"
 
     fun addEditClassRoute(
         weekday: Int,

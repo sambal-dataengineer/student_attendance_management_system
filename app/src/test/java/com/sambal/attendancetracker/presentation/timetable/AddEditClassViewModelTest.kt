@@ -19,6 +19,7 @@ import com.sambal.attendancetracker.domain.repository.SemesterRepository
 import com.sambal.attendancetracker.domain.repository.SettingsRepository
 import com.sambal.attendancetracker.domain.repository.SlotRepository
 import com.sambal.attendancetracker.domain.repository.SubjectRepository
+import com.sambal.attendancetracker.domain.schedule.AlarmScheduler
 import com.sambal.attendancetracker.domain.schedule.SlotRange
 import com.sambal.attendancetracker.domain.schedule.TimeInputResult
 import com.sambal.attendancetracker.domain.schedule.TimeRange
@@ -73,6 +74,8 @@ class AddEditClassViewModelTest {
         Dispatchers.resetMain()
     }
 
+    private var rescheduleCount = 0
+
     private fun createViewModel(
         handle: SavedStateHandle = SavedStateHandle(mapOf(AddEditClassViewModel.ARG_WEEKDAY to 0)),
     ): AddEditClassViewModel =
@@ -82,6 +85,7 @@ class AddEditClassViewModelTest {
             subjectRepository = subjectRepository,
             slotRepository = slotRepository,
             settingsRepository = settingsRepository,
+            alarmScheduler = AlarmScheduler { rescheduleCount += 1 },
         )
 
     @Test
