@@ -25,6 +25,7 @@ import com.sambal.attendancetracker.domain.usecase.EnsureCheckIns
 import com.sambal.attendancetracker.domain.usecase.MarkHoliday
 import com.sambal.attendancetracker.domain.usecase.MarkHolidayResult
 import com.sambal.attendancetracker.domain.usecase.ObservePendingCheckIns
+import com.sambal.attendancetracker.domain.usecase.RemoveHoliday
 import com.sambal.attendancetracker.domain.usecase.UndoLastAnswer
 import com.sambal.attendancetracker.domain.usecase.UndoResult
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -50,6 +51,8 @@ data class TodayUiState(
     val isLoaded: Boolean = false,
     val weekday: Int = AppTime.MONDAY,
     val isHolidayToday: Boolean = false,
+    val isHolidayTomorrow: Boolean = false,
+    val confirmRemoveHolidayDate: LocalDate? = null,
     val pendingCount: Int = 0,
     val isNotificationBannerDismissed: Boolean = false,
     val classes: List<TodayClassItem> = emptyList(),
@@ -72,6 +75,8 @@ sealed interface TodayEvent {
     ) : TodayEvent
 
     data object ShowHolidayOutOfRange : TodayEvent
+
+    data object ShowHolidayRemoved : TodayEvent
 }
 
 private data class SemesterDataSnapshot(
@@ -103,12 +108,14 @@ class TodayViewModel
         private val answerCheckIn: AnswerCheckIn,
         private val undoLastAnswer: UndoLastAnswer,
         private val markHoliday: MarkHoliday,
+        private val removeHoliday: RemoveHoliday,
         observePendingCheckIns: ObservePendingCheckIns,
         private val notificationCanceller: CheckInNotificationCanceller,
         private val alarmScheduler: AlarmScheduler,
     ) : ViewModel() {
         private val nowFlow = MutableStateFlow(clock.instant())
         private val notificationBannerDismissedFlow = MutableStateFlow(false)
+        private val confirmRemoveHolidayDateFlow = MutableStateFlow<LocalDate?>(null)
         private val eventsChannel = Channel<TodayEvent>(Channel.BUFFERED)
         val events: Flow<TodayEvent> = eventsChannel.receiveAsFlow()
 
@@ -150,15 +157,21 @@ class TodayViewModel
                 holidays.map { it.holidayDate }.toSet()
             }
 
+        private val holidayUiFlow: Flow<Pair<Set<LocalDate>, LocalDate?>> =
+            combine(holidayDatesFlow, confirmRemoveHolidayDateFlow) { holidayDates, confirmDate ->
+                holidayDates to confirmDate
+            }
+
         val uiState: StateFlow<TodayUiState> =
             combine(
                 dateInputsFlow,
                 semesterSnapshotFlow,
                 settingsRepository.observeSettings(),
-                holidayDatesFlow,
+                holidayUiFlow,
                 notificationBannerDismissedFlow,
-            ) { dateInputs, semesterSnapshot, settings: AppSettings, holidayDates, bannerDismissed ->
+            ) { dateInputs, semesterSnapshot, settings: AppSettings, (holidayDates, confirmDate), bannerDismissed ->
                 val isHolidayToday = dateInputs.date in holidayDates
+                val isHolidayTomorrow = dateInputs.date.plusDays(1) in holidayDates
                 val items =
                     buildTodayClassItems(
                         todayDate = dateInputs.date,
@@ -174,6 +187,8 @@ class TodayViewModel
                     isLoaded = true,
                     weekday = dateInputs.date.appWeekday(),
                     isHolidayToday = isHolidayToday,
+                    isHolidayTomorrow = isHolidayTomorrow,
+                    confirmRemoveHolidayDate = confirmDate,
                     pendingCount = dateInputs.pendingCount,
                     isNotificationBannerDismissed = bannerDismissed,
                     classes = items,
@@ -213,15 +228,8 @@ class TodayViewModel
             }
         }
 
-        fun onMarkTodayAsHoliday() {
-            markHolidayForDate(clock.currentAppDate())
-        }
-
-        fun onMarkTomorrowAsHoliday() {
-            markHolidayForDate(clock.currentAppDate().plusDays(1))
-        }
-
-        private fun markHolidayForDate(date: LocalDate) {
+        fun onMarkHoliday(daysAhead: Long = TODAY_OFFSET_DAYS) {
+            val date = clock.currentAppDate().plusDays(daysAhead)
             viewModelScope.launch {
                 when (val result = markHoliday(date)) {
                     is MarkHolidayResult.Marked ->
@@ -234,6 +242,30 @@ class TodayViewModel
                     is MarkHolidayResult.OutOfRange ->
                         eventsChannel.send(TodayEvent.ShowHolidayOutOfRange)
                 }
+            }
+        }
+
+        fun onRequestRemoveHoliday(daysAhead: Long = TODAY_OFFSET_DAYS) {
+            confirmRemoveHolidayDateFlow.value = clock.currentAppDate().plusDays(daysAhead)
+        }
+
+        fun onDismissRemoveHolidayDialog() {
+            confirmRemoveHolidayDateFlow.value = null
+        }
+
+        fun onConfirmRemoveHoliday() {
+            val date = confirmRemoveHolidayDateFlow.value ?: return
+            confirmRemoveHolidayDateFlow.value = null
+            viewModelScope.launch {
+                removeHoliday(date)
+                eventsChannel.send(TodayEvent.ShowHolidayRemoved)
+            }
+        }
+
+        fun onUndoMarkHoliday(date: LocalDate) {
+            viewModelScope.launch {
+                removeHoliday(date)
+                eventsChannel.send(TodayEvent.ShowHolidayRemoved)
             }
         }
 
@@ -272,7 +304,9 @@ class TodayViewModel
             }
         }
 
-        private companion object {
-            const val STOP_TIMEOUT_MS = 5_000L
+        companion object {
+            const val TODAY_OFFSET_DAYS = 0L
+            const val TOMORROW_OFFSET_DAYS = 1L
+            private const val STOP_TIMEOUT_MS = 5_000L
         }
     }

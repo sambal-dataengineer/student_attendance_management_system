@@ -53,6 +53,7 @@ import com.sambal.attendancetracker.domain.usecase.MarkHoliday
 import com.sambal.attendancetracker.domain.usecase.ObserveCheckInHistory
 import com.sambal.attendancetracker.domain.usecase.ObservePendingCheckIns
 import com.sambal.attendancetracker.domain.usecase.ObserveStats
+import com.sambal.attendancetracker.domain.usecase.RemoveHoliday
 import com.sambal.attendancetracker.domain.usecase.UndoLastAnswer
 import com.sambal.attendancetracker.presentation.checkin.HistoryRoute
 import com.sambal.attendancetracker.presentation.checkin.HistoryViewModel
@@ -612,6 +613,14 @@ class TimetableAndTodayUiTest {
                         clock = mondayClock,
                         holidayRepository = holidayRepository,
                         notificationCanceller = {},
+                        alarmScheduler = {},
+                    ),
+                removeHoliday =
+                    RemoveHoliday(
+                        clock = mondayClock,
+                        holidayRepository = holidayRepository,
+                        ensureCheckIns = ensureCheckIns,
+                        checkInRepository = checkInRepository,
                         alarmScheduler = {},
                     ),
                 observePendingCheckIns = ObservePendingCheckIns(checkInRepository),

@@ -39,6 +39,7 @@ import com.sambal.attendancetracker.domain.usecase.EnsureCheckIns
 import com.sambal.attendancetracker.domain.usecase.MarkHoliday
 import com.sambal.attendancetracker.domain.usecase.ObservePendingCheckIns
 import com.sambal.attendancetracker.domain.usecase.ObserveStats
+import com.sambal.attendancetracker.domain.usecase.RemoveHoliday
 import com.sambal.attendancetracker.domain.usecase.UndoLastAnswer
 import com.sambal.attendancetracker.presentation.components.TEST_TAG_CUSTOM_PERIOD_INPUT
 import com.sambal.attendancetracker.presentation.navigation.AppRootViewModel
@@ -284,6 +285,16 @@ class OnboardingAndSettingsUiTest {
                 attendanceEventDao = database.attendanceEventDao(),
             )
         val holidayRepository = HolidayRepositoryImpl(database, database.holidayDao())
+        val ensureCheckIns =
+            EnsureCheckIns(
+                clock = fixedClock,
+                settingsRepository = settingsRepository,
+                semesterRepository = semesterRepository,
+                subjectRepository = subjectRepository,
+                slotRepository = slotRepository,
+                holidayRepository = holidayRepository,
+                checkInRepository = checkInRepository,
+            )
         val todayViewModel =
             TodayViewModel(
                 clock = fixedClock,
@@ -293,16 +304,7 @@ class OnboardingAndSettingsUiTest {
                 checkInRepository = checkInRepository,
                 holidayRepository = holidayRepository,
                 settingsRepository = settingsRepository,
-                ensureCheckIns =
-                    EnsureCheckIns(
-                        clock = fixedClock,
-                        settingsRepository = settingsRepository,
-                        semesterRepository = semesterRepository,
-                        subjectRepository = subjectRepository,
-                        slotRepository = slotRepository,
-                        holidayRepository = holidayRepository,
-                        checkInRepository = checkInRepository,
-                    ),
+                ensureCheckIns = ensureCheckIns,
                 answerCheckIn = AnswerCheckIn(fixedClock, checkInRepository, holidayRepository),
                 undoLastAnswer = UndoLastAnswer(fixedClock, checkInRepository),
                 markHoliday =
@@ -310,6 +312,14 @@ class OnboardingAndSettingsUiTest {
                         clock = fixedClock,
                         holidayRepository = holidayRepository,
                         notificationCanceller = {},
+                        alarmScheduler = {},
+                    ),
+                removeHoliday =
+                    RemoveHoliday(
+                        clock = fixedClock,
+                        holidayRepository = holidayRepository,
+                        ensureCheckIns = ensureCheckIns,
+                        checkInRepository = checkInRepository,
                         alarmScheduler = {},
                     ),
                 observePendingCheckIns = ObservePendingCheckIns(checkInRepository),

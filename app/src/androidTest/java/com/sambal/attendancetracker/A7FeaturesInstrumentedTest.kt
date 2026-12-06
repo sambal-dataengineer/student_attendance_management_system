@@ -65,6 +65,8 @@ import com.sambal.attendancetracker.domain.usecase.ObserveStats
 import com.sambal.attendancetracker.domain.usecase.RemoveHoliday
 import com.sambal.attendancetracker.domain.usecase.StartNewSemester
 import com.sambal.attendancetracker.domain.usecase.UndoLastAnswer
+import com.sambal.attendancetracker.presentation.checkin.PendingRoute
+import com.sambal.attendancetracker.presentation.checkin.PendingViewModel
 import com.sambal.attendancetracker.presentation.components.answerButtonTag
 import com.sambal.attendancetracker.presentation.components.formatFullDisplay
 import com.sambal.attendancetracker.presentation.components.formatShortDisplay
@@ -103,8 +105,14 @@ import com.sambal.attendancetracker.presentation.stats.StatsViewModel
 import com.sambal.attendancetracker.presentation.theme.AttendanceTrackerTheme
 import com.sambal.attendancetracker.presentation.timetable.TimetableRoute
 import com.sambal.attendancetracker.presentation.timetable.TimetableViewModel
+import com.sambal.attendancetracker.presentation.today.TEST_TAG_TODAY_BANNER_REMOVE_HOLIDAY
+import com.sambal.attendancetracker.presentation.today.TEST_TAG_TODAY_HOLIDAY_BANNER
 import com.sambal.attendancetracker.presentation.today.TEST_TAG_TODAY_HOLIDAY_BUTTON
 import com.sambal.attendancetracker.presentation.today.TEST_TAG_TODAY_HOLIDAY_TODAY
+import com.sambal.attendancetracker.presentation.today.TEST_TAG_TODAY_HOLIDAY_TOMORROW
+import com.sambal.attendancetracker.presentation.today.TEST_TAG_TODAY_PENDING_BUTTON
+import com.sambal.attendancetracker.presentation.today.TEST_TAG_TODAY_REMOVE_HOLIDAY_CANCEL
+import com.sambal.attendancetracker.presentation.today.TEST_TAG_TODAY_REMOVE_HOLIDAY_CONFIRM
 import com.sambal.attendancetracker.presentation.today.TodayRoute
 import com.sambal.attendancetracker.presentation.today.TodayViewModel
 import dagger.hilt.android.EntryPointAccessors
@@ -593,10 +601,11 @@ class A7FeaturesInstrumentedTest {
             )
         waitForText(expectedMarked).assertIsDisplayed()
 
-        // Navigate to Settings -> Holidays and remove today's holiday.
+        // Navigate to Settings -> Holidays and verify today appears in Upcoming and can be removed.
         waitForTab(context.getString(R.string.tab_settings)).performClick()
         waitForTag(TEST_TAG_SETTINGS_HOLIDAYS).performScrollTo().performClick()
 
+        waitForText(context.getString(R.string.holidays_section_upcoming)).assertIsDisplayed()
         waitForTag(TEST_TAG_HOLIDAYS_LIST).performScrollToNode(hasTestTag(holidayRowTag(today)))
         waitForTag(holidayRowTag(today)).assertIsDisplayed()
         composeRule.onNodeWithTag(holidayRemoveTag(today)).performClick()
@@ -625,6 +634,174 @@ class A7FeaturesInstrumentedTest {
         waitForTag(TEST_TAG_SEMESTER_LIST).performScrollToNode(hasText(archivedRange))
         composeRule.onNodeWithText("Semester 1").assertIsDisplayed()
         composeRule.onNodeWithText(archivedRange).assertIsDisplayed()
+    }
+
+    @Test
+    fun todayHolidayBannerRemove_andUndoSnackbar_preserveStatsAndEarlierAnswers() {
+        val today = mondayClock.currentAppDate()
+        val tomorrow = today.plusDays(1)
+        val createdEarlier = today.atTime(7, 0).atZone(AppTime.ZONE_ID).toInstant()
+        lateinit var answeredCheckInId: String
+        lateinit var awaitingCheckInId: String
+
+        runBlocking {
+            val sem = semesterRepository.getOrCreateCurrentSemester()
+            val maths = subjectRepository.createSubject(sem.id, "Maths", 4, 5).subject
+            val answeredSlot =
+                slotRepository.createSlot(
+                    subjectId = maths.id,
+                    weekday = today.appWeekday(),
+                    timeRange = TimeRange(LocalTime.of(8, 0), LocalTime.of(8, 50)),
+                    weight = 1,
+                )
+            val awaitingSlot =
+                slotRepository.createSlot(
+                    subjectId = maths.id,
+                    weekday = today.appWeekday(),
+                    timeRange = TimeRange(LocalTime.of(9, 0), LocalTime.of(9, 50)),
+                    weight = 1,
+                )
+            slotRepository.createSlot(
+                subjectId = maths.id,
+                weekday = today.appWeekday(),
+                timeRange = TimeRange(LocalTime.of(14, 0), LocalTime.of(14, 50)),
+                weight = 1,
+            )
+            database.openHelper.writableDatabase.execSQL(
+                "UPDATE class_slots SET createdAt = ${createdEarlier.toEpochMilli()}",
+            )
+            settingsRepository.updateSetupProgress(SetupState.ACTIVE, AppTime.MONDAY)
+
+            EnsureCheckIns(
+                clock = mondayClock,
+                settingsRepository = settingsRepository,
+                semesterRepository = semesterRepository,
+                subjectRepository = subjectRepository,
+                slotRepository = slotRepository,
+                holidayRepository = holidayRepository,
+                checkInRepository = checkInRepository,
+            )(mondayClock.instant())
+
+            val checkInsToday = checkInRepository.observeForDate(today).first()
+            val answeredCheckIn = checkInsToday.first { it.slotId == answeredSlot.id }
+            val awaitingCheckIn = checkInsToday.first { it.slotId == awaitingSlot.id }
+            answeredCheckInId = answeredCheckIn.id
+            awaitingCheckInId = awaitingCheckIn.id
+
+            val answerResult =
+                AnswerCheckIn(mondayClock, checkInRepository, holidayRepository)(
+                    checkInId = answeredCheckInId,
+                    answer = Answer.ATTENDED,
+                    now = mondayClock.instant().minusSeconds(1_800),
+                )
+            assertTrue(answerResult is AnswerCheckInResult.Recorded)
+
+            val notified =
+                checkInRepository.updateStatus(
+                    checkInId = awaitingCheckInId,
+                    status = CheckInStatus.NOTIFIED,
+                    isLate = false,
+                )
+            assertTrue(notificationHelper.postCheckInPrompt(notified, "Maths", isLate = false))
+            val notifId = NotificationHelper.notificationIdForCheckIn(awaitingCheckInId)
+            assertTrue(
+                "Live notification should appear before marking holiday",
+                awaitCondition { notificationManager.activeNotifications.any { it.id == notifId } },
+            )
+        }
+
+        launchAppRoot()
+
+        // Confirm Stats before marking holiday: 5/6 periods (4/5 opening + 1/1 answered earlier today).
+        val expectedRatio = context.getString(R.string.stats_periods_ratio, 5, 6)
+        waitForTab(context.getString(R.string.tab_stats)).performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText(expectedRatio).fetchSemanticsNodes().size == 2
+        }
+        composeRule.onAllNodesWithText(expectedRatio)[0].assertIsDisplayed()
+        composeRule.onAllNodesWithText(expectedRatio)[1].assertIsDisplayed()
+        waitForTab(context.getString(R.string.tab_today)).performClick()
+
+        // Mark tomorrow as holiday, then tap [Undo] on the snackbar and verify removal.
+        waitForTag(TEST_TAG_TODAY_HOLIDAY_BUTTON).performClick()
+        waitForTag(TEST_TAG_TODAY_HOLIDAY_TOMORROW).performClick()
+        waitForText(
+            context.getString(R.string.holiday_marked_feedback, tomorrow.formatShortDisplay()),
+        ).assertIsDisplayed()
+        waitForText(context.getString(R.string.action_undo_label)).performClick()
+        waitForText(context.getString(R.string.today_holiday_removed_feedback)).assertIsDisplayed()
+        runBlocking {
+            assertFalse("Undoing mark tomorrow must remove tomorrow's holiday", holidayRepository.isHoliday(tomorrow))
+        }
+
+        // Mark today as holiday: live notification disappears, banner appears, answered class stays answered.
+        waitForTag(TEST_TAG_TODAY_HOLIDAY_BUTTON).performClick()
+        waitForTag(TEST_TAG_TODAY_HOLIDAY_TODAY).performClick()
+        waitForTag(TEST_TAG_TODAY_HOLIDAY_BANNER).assertIsDisplayed()
+        waitForTag(TEST_TAG_TODAY_BANNER_REMOVE_HOLIDAY).assertIsDisplayed()
+        composeRule.onNodeWithTag(answerButtonTag(awaitingCheckInId, Answer.ATTENDED)).assertDoesNotExist()
+        runBlocking {
+            val notifId = NotificationHelper.notificationIdForCheckIn(awaitingCheckInId)
+            assertTrue(
+                "Marking today as holiday must cancel awaiting class notification",
+                awaitCondition { notificationManager.activeNotifications.none { it.id == notifId } },
+            )
+        }
+
+        // Holiday menu reflects today's state ("Remove today's holiday"); cancelling dialog keeps banner.
+        waitForTag(TEST_TAG_TODAY_HOLIDAY_BUTTON).performClick()
+        waitForText(context.getString(R.string.today_holiday_remove_today)).assertIsDisplayed()
+        waitForTag(TEST_TAG_TODAY_HOLIDAY_TODAY).performClick()
+        waitForText(context.getString(R.string.today_holiday_remove_confirm_body)).assertIsDisplayed()
+        waitForTag(TEST_TAG_TODAY_REMOVE_HOLIDAY_CANCEL).performClick()
+        waitForTag(TEST_TAG_TODAY_HOLIDAY_BANNER).assertIsDisplayed()
+
+        // Remove today's holiday via the banner's [Remove holiday] button and confirm.
+        waitForTag(TEST_TAG_TODAY_BANNER_REMOVE_HOLIDAY).performClick()
+        waitForText(context.getString(R.string.today_holiday_remove_confirm_body)).assertIsDisplayed()
+        waitForTag(TEST_TAG_TODAY_REMOVE_HOLIDAY_CONFIRM).performClick()
+
+        waitForText(context.getString(R.string.today_holiday_removed_feedback)).assertIsDisplayed()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag(TEST_TAG_TODAY_HOLIDAY_BANNER).fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.onNodeWithTag(TEST_TAG_TODAY_HOLIDAY_BANNER).assertDoesNotExist()
+
+        runBlocking {
+            assertTrue(
+                "E22: removing holiday must NOT post any notification",
+                notificationManager.activeNotifications.isEmpty(),
+            )
+            assertTrue(
+                "No notification log entry may exist for reopened ended class",
+                notificationLogRepository.getForCheckIn(awaitingCheckInId).isEmpty(),
+            )
+            val earlierAnswered = checkInRepository.getById(answeredCheckInId)!!
+            assertEquals(
+                "Removing holiday must not alter check-ins answered earlier that day",
+                Answer.ATTENDED,
+                earlierAnswered.answer,
+            )
+            assertEquals(1, earlierAnswered.attendedPeriods)
+
+            val reopened = checkInRepository.getById(awaitingCheckInId)!!
+            assertEquals(null, reopened.answer)
+            assertTrue(reopened.notificationSuppressed)
+        }
+
+        // Ended unanswered class goes to Pending; earlier answered class does not.
+        waitForTag(TEST_TAG_TODAY_PENDING_BUTTON).performClick()
+        waitForTag(answerButtonTag(awaitingCheckInId, Answer.ATTENDED)).assertIsDisplayed()
+        composeRule.onNodeWithTag(answerButtonTag(answeredCheckInId, Answer.ATTENDED)).assertDoesNotExist()
+        composeRule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+
+        // Stats remain identical to before marking (5/6 periods).
+        waitForTab(context.getString(R.string.tab_stats)).performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText(expectedRatio).fetchSemanticsNodes().size == 2
+        }
+        composeRule.onAllNodesWithText(expectedRatio)[0].assertIsDisplayed()
+        composeRule.onAllNodesWithText(expectedRatio)[1].assertIsDisplayed()
     }
 
     private suspend fun awaitCondition(
@@ -678,6 +855,8 @@ class A7FeaturesInstrumentedTest {
         val markHoliday = MarkHoliday(mondayClock, holidayRepository, notificationHelper, {})
         val removeHoliday =
             RemoveHoliday(mondayClock, holidayRepository, ensureCheckIns, checkInRepository, {})
+        val answerCheckIn = AnswerCheckIn(mondayClock, checkInRepository, holidayRepository)
+        val undoLastAnswer = UndoLastAnswer(mondayClock, checkInRepository)
         val todayViewModel =
             TodayViewModel(
                 clock = mondayClock,
@@ -688,12 +867,23 @@ class A7FeaturesInstrumentedTest {
                 holidayRepository = holidayRepository,
                 settingsRepository = settingsRepository,
                 ensureCheckIns = ensureCheckIns,
-                answerCheckIn = AnswerCheckIn(mondayClock, checkInRepository, holidayRepository),
-                undoLastAnswer = UndoLastAnswer(mondayClock, checkInRepository),
+                answerCheckIn = answerCheckIn,
+                undoLastAnswer = undoLastAnswer,
                 markHoliday = markHoliday,
+                removeHoliday = removeHoliday,
                 observePendingCheckIns = ObservePendingCheckIns(checkInRepository),
                 notificationCanceller = notificationHelper,
                 alarmScheduler = {},
+            )
+        val pendingViewModel =
+            PendingViewModel(
+                clock = mondayClock,
+                semesterRepository = semesterRepository,
+                subjectRepository = subjectRepository,
+                observePendingCheckIns = ObservePendingCheckIns(checkInRepository),
+                answerCheckIn = answerCheckIn,
+                undoLastAnswer = undoLastAnswer,
+                notificationCanceller = notificationHelper,
             )
         val timetableViewModel =
             TimetableViewModel(
@@ -795,6 +985,9 @@ class A7FeaturesInstrumentedTest {
                             areNotificationsEnabled = { true },
                             viewModel = settingsViewModel,
                         )
+                    },
+                    pendingScreenContent = { onBack ->
+                        PendingRoute(onNavigateBack = onBack, viewModel = pendingViewModel)
                     },
                     holidaysContent = { onBack ->
                         HolidaysRoute(onNavigateBack = onBack, viewModel = holidaysViewModel)

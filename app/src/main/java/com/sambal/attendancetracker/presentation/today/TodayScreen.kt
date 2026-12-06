@@ -1,6 +1,8 @@
 package com.sambal.attendancetracker.presentation.today
 
 import android.content.res.Configuration
+import android.content.res.Resources
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,8 +16,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -74,6 +78,7 @@ import com.sambal.attendancetracker.presentation.notifications.areAppNotificatio
 import com.sambal.attendancetracker.presentation.notifications.openAppNotificationSettings
 import com.sambal.attendancetracker.presentation.theme.AttendanceTrackerTheme
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import java.time.LocalTime
 import kotlin.time.Duration.Companion.seconds
 
@@ -86,6 +91,7 @@ private val EMPTY_TEXT_GAP = 8.dp
 private val MIN_TOUCH_HEIGHT = 48.dp
 private val BADGE_LABEL_PADDING = 12.dp
 private val ICON_GAP = 12.dp
+private val BANNER_BUTTON_BORDER_WIDTH = 1.dp
 private const val ZERO_INSET = 0
 private const val WEIGHT_TWO = 2
 private const val CHECK_IN_TICK_SECONDS = 30
@@ -96,6 +102,10 @@ const val TEST_TAG_TODAY_HISTORY_BUTTON = "today_history_button"
 const val TEST_TAG_TODAY_HOLIDAY_BUTTON = "today_holiday_button"
 const val TEST_TAG_TODAY_HOLIDAY_TODAY = "today_holiday_mark_today"
 const val TEST_TAG_TODAY_HOLIDAY_TOMORROW = "today_holiday_mark_tomorrow"
+const val TEST_TAG_TODAY_HOLIDAY_BANNER = "today_holiday_banner"
+const val TEST_TAG_TODAY_BANNER_REMOVE_HOLIDAY = "today_banner_remove_holiday"
+const val TEST_TAG_TODAY_REMOVE_HOLIDAY_CONFIRM = "today_remove_holiday_confirm"
+const val TEST_TAG_TODAY_REMOVE_HOLIDAY_CANCEL = "today_remove_holiday_cancel"
 const val TEST_TAG_NOTIFICATIONS_OFF_BANNER = "notifications_off_banner"
 const val TEST_TAG_DISMISS_NOTIFICATIONS_BANNER = "dismiss_notifications_banner"
 
@@ -135,50 +145,13 @@ fun TodayRoute(
     }
 
     LaunchedEffect(viewModel, snackbarHostState, resources) {
-        viewModel.events.collect { event ->
-            when (event) {
-                TodayEvent.ShowUndoSnackbar -> {
-                    val result =
-                        snackbarHostState.showSnackbar(
-                            message = resources.getString(R.string.settings_saved_confirmation),
-                            actionLabel = resources.getString(R.string.action_undo_label),
-                            duration = SnackbarDuration.Short,
-                        )
-                    if (result == SnackbarResult.ActionPerformed) {
-                        viewModel.onUndoLastAnswer()
-                    }
-                }
-                is TodayEvent.ShowAlreadyAnswered -> {
-                    snackbarHostState.showSnackbar(
-                        resources.getString(R.string.checkin_already_answered, event.existingAnswer.emoji()),
-                    )
-                }
-                TodayEvent.ShowHolidayRejected -> {
-                    snackbarHostState.showSnackbar(
-                        resources.getString(R.string.checkin_rejected_holiday),
-                    )
-                }
-                TodayEvent.ShowNothingToUndo -> {
-                    snackbarHostState.showSnackbar(
-                        resources.getString(R.string.undo_nothing_left),
-                    )
-                }
-                is TodayEvent.ShowHolidayMarked -> {
-                    val dateLabel = event.date.formatShortDisplay()
-                    val msg =
-                        if (event.alreadyMarked) {
-                            resources.getString(R.string.holiday_already_marked_feedback, dateLabel)
-                        } else {
-                            resources.getString(R.string.holiday_marked_feedback, dateLabel)
-                        }
-                    snackbarHostState.showSnackbar(msg)
-                }
-                TodayEvent.ShowHolidayOutOfRange -> {
-                    snackbarHostState.showSnackbar(
-                        resources.getString(R.string.holiday_out_of_range),
-                    )
-                }
-            }
+        viewModel.events.collectLatest { event ->
+            handleTodayEvent(
+                event = event,
+                snackbarHostState = snackbarHostState,
+                resources = resources,
+                viewModel = viewModel,
+            )
         }
     }
 
@@ -188,13 +161,77 @@ fun TodayRoute(
         onOpenPending = onOpenPending,
         onOpenHistory = onOpenHistory,
         onAnswerCheckIn = viewModel::onAnswerCheckIn,
-        onMarkTodayHoliday = viewModel::onMarkTodayAsHoliday,
-        onMarkTomorrowHoliday = viewModel::onMarkTomorrowAsHoliday,
+        onMarkTodayHoliday = { viewModel.onMarkHoliday(TodayViewModel.TODAY_OFFSET_DAYS) },
+        onMarkTomorrowHoliday = { viewModel.onMarkHoliday(TodayViewModel.TOMORROW_OFFSET_DAYS) },
+        onRequestRemoveTodayHoliday = { viewModel.onRequestRemoveHoliday(TodayViewModel.TODAY_OFFSET_DAYS) },
+        onRequestRemoveTomorrowHoliday = { viewModel.onRequestRemoveHoliday(TodayViewModel.TOMORROW_OFFSET_DAYS) },
+        onDismissRemoveHolidayDialog = viewModel::onDismissRemoveHolidayDialog,
+        onConfirmRemoveHoliday = viewModel::onConfirmRemoveHoliday,
         showNotificationsOffBanner = !notificationsEnabled && !uiState.isNotificationBannerDismissed,
         onDismissNotificationsBanner = viewModel::onDismissNotificationBanner,
         onOpenNotificationSettings = { openAppNotificationSettings(context) },
         modifier = modifier,
     )
+}
+
+private suspend fun handleTodayEvent(
+    event: TodayEvent,
+    snackbarHostState: SnackbarHostState,
+    resources: Resources,
+    viewModel: TodayViewModel,
+) {
+    when (event) {
+        TodayEvent.ShowUndoSnackbar -> {
+            val result =
+                snackbarHostState.showSnackbar(
+                    message = resources.getString(R.string.settings_saved_confirmation),
+                    actionLabel = resources.getString(R.string.action_undo_label),
+                    duration = SnackbarDuration.Short,
+                )
+            if (result == SnackbarResult.ActionPerformed) {
+                viewModel.onUndoLastAnswer()
+            }
+        }
+        is TodayEvent.ShowAlreadyAnswered ->
+            snackbarHostState.showSnackbar(
+                resources.getString(R.string.checkin_already_answered, event.existingAnswer.emoji()),
+            )
+        TodayEvent.ShowHolidayRejected ->
+            snackbarHostState.showSnackbar(resources.getString(R.string.checkin_rejected_holiday))
+        TodayEvent.ShowNothingToUndo ->
+            snackbarHostState.showSnackbar(resources.getString(R.string.undo_nothing_left))
+        is TodayEvent.ShowHolidayMarked ->
+            showHolidayMarkedSnackbar(event, snackbarHostState, resources, viewModel)
+        TodayEvent.ShowHolidayOutOfRange ->
+            snackbarHostState.showSnackbar(resources.getString(R.string.holiday_out_of_range))
+        TodayEvent.ShowHolidayRemoved ->
+            snackbarHostState.showSnackbar(resources.getString(R.string.today_holiday_removed_feedback))
+    }
+}
+
+private suspend fun showHolidayMarkedSnackbar(
+    event: TodayEvent.ShowHolidayMarked,
+    snackbarHostState: SnackbarHostState,
+    resources: Resources,
+    viewModel: TodayViewModel,
+) {
+    val dateLabel = event.date.formatShortDisplay()
+    val msg =
+        if (event.alreadyMarked) {
+            resources.getString(R.string.holiday_already_marked_feedback, dateLabel)
+        } else {
+            resources.getString(R.string.holiday_marked_feedback, dateLabel)
+        }
+    val actionLabel = if (!event.alreadyMarked) resources.getString(R.string.action_undo_label) else null
+    val result =
+        snackbarHostState.showSnackbar(
+            message = msg,
+            actionLabel = actionLabel,
+            duration = SnackbarDuration.Short,
+        )
+    if (result == SnackbarResult.ActionPerformed) {
+        viewModel.onUndoMarkHoliday(event.date)
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -208,6 +245,10 @@ fun TodayScreen(
     modifier: Modifier = Modifier,
     onMarkTodayHoliday: () -> Unit = {},
     onMarkTomorrowHoliday: () -> Unit = {},
+    onRequestRemoveTodayHoliday: () -> Unit = {},
+    onRequestRemoveTomorrowHoliday: () -> Unit = {},
+    onDismissRemoveHolidayDialog: () -> Unit = {},
+    onConfirmRemoveHoliday: () -> Unit = {},
     showNotificationsOffBanner: Boolean = false,
     onDismissNotificationsBanner: () -> Unit = {},
     onOpenNotificationSettings: () -> Unit = {},
@@ -219,10 +260,14 @@ fun TodayScreen(
         topBar = {
             TodayTopBar(
                 pendingCount = state.pendingCount,
+                isHolidayToday = state.isHolidayToday,
+                isHolidayTomorrow = state.isHolidayTomorrow,
                 onOpenPending = onOpenPending,
                 onOpenHistory = onOpenHistory,
                 onMarkTodayHoliday = onMarkTodayHoliday,
                 onMarkTomorrowHoliday = onMarkTomorrowHoliday,
+                onRequestRemoveTodayHoliday = onRequestRemoveTodayHoliday,
+                onRequestRemoveTomorrowHoliday = onRequestRemoveTomorrowHoliday,
             )
         },
     ) { innerPadding ->
@@ -242,6 +287,7 @@ fun TodayScreen(
             if (state.isLoaded && state.classes.isEmpty()) {
                 TodayEmptyState(
                     isHolidayToday = state.isHolidayToday,
+                    onRemoveHoliday = onRequestRemoveTodayHoliday,
                     modifier = Modifier.weight(1f),
                 )
             } else {
@@ -255,7 +301,7 @@ fun TodayScreen(
                 ) {
                     if (state.isHolidayToday) {
                         item(key = "holiday_banner") {
-                            HolidayBannerCard()
+                            HolidayBannerCard(onRemoveHoliday = onRequestRemoveTodayHoliday)
                         }
                     }
                     item(key = "header") {
@@ -280,6 +326,36 @@ fun TodayScreen(
                 }
             }
         }
+    }
+
+    if (state.confirmRemoveHolidayDate != null) {
+        AlertDialog(
+            onDismissRequest = onDismissRemoveHolidayDialog,
+            title = { Text(text = stringResource(R.string.holidays_remove_title)) },
+            text = { Text(text = stringResource(R.string.today_holiday_remove_confirm_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = onConfirmRemoveHoliday,
+                    modifier =
+                        Modifier
+                            .heightIn(min = MIN_TOUCH_HEIGHT)
+                            .testTag(TEST_TAG_TODAY_REMOVE_HOLIDAY_CONFIRM),
+                ) {
+                    Text(text = stringResource(R.string.holidays_remove_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = onDismissRemoveHolidayDialog,
+                    modifier =
+                        Modifier
+                            .heightIn(min = MIN_TOUCH_HEIGHT)
+                            .testTag(TEST_TAG_TODAY_REMOVE_HOLIDAY_CANCEL),
+                ) {
+                    Text(text = stringResource(R.string.time_picker_cancel))
+                }
+            },
+        )
     }
 }
 
@@ -345,10 +421,14 @@ private fun NotificationsOffBanner(
 @Composable
 private fun TodayTopBar(
     pendingCount: Int,
+    isHolidayToday: Boolean,
+    isHolidayTomorrow: Boolean,
     onOpenPending: () -> Unit,
     onOpenHistory: () -> Unit,
     onMarkTodayHoliday: () -> Unit,
     onMarkTomorrowHoliday: () -> Unit,
+    onRequestRemoveTodayHoliday: () -> Unit,
+    onRequestRemoveTomorrowHoliday: () -> Unit,
 ) {
     var holidayMenuExpanded by remember { mutableStateOf(false) }
 
@@ -370,18 +450,48 @@ private fun TodayTopBar(
                     onDismissRequest = { holidayMenuExpanded = false },
                 ) {
                     DropdownMenuItem(
-                        text = { Text(text = stringResource(R.string.today_holiday_mark_today)) },
+                        text = {
+                            Text(
+                                text =
+                                    stringResource(
+                                        if (isHolidayToday) {
+                                            R.string.today_holiday_remove_today
+                                        } else {
+                                            R.string.today_holiday_mark_today
+                                        },
+                                    ),
+                            )
+                        },
                         onClick = {
                             holidayMenuExpanded = false
-                            onMarkTodayHoliday()
+                            if (isHolidayToday) {
+                                onRequestRemoveTodayHoliday()
+                            } else {
+                                onMarkTodayHoliday()
+                            }
                         },
                         modifier = Modifier.testTag(TEST_TAG_TODAY_HOLIDAY_TODAY),
                     )
                     DropdownMenuItem(
-                        text = { Text(text = stringResource(R.string.today_holiday_mark_tomorrow)) },
+                        text = {
+                            Text(
+                                text =
+                                    stringResource(
+                                        if (isHolidayTomorrow) {
+                                            R.string.today_holiday_remove_tomorrow
+                                        } else {
+                                            R.string.today_holiday_mark_tomorrow
+                                        },
+                                    ),
+                            )
+                        },
                         onClick = {
                             holidayMenuExpanded = false
-                            onMarkTomorrowHoliday()
+                            if (isHolidayTomorrow) {
+                                onRequestRemoveTomorrowHoliday()
+                            } else {
+                                onMarkTomorrowHoliday()
+                            }
                         },
                         modifier = Modifier.testTag(TEST_TAG_TODAY_HOLIDAY_TOMORROW),
                     )
@@ -434,6 +544,7 @@ private fun TodayTopBar(
 @Composable
 private fun TodayEmptyState(
     isHolidayToday: Boolean,
+    onRemoveHoliday: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -445,7 +556,7 @@ private fun TodayEmptyState(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (isHolidayToday) {
-            HolidayBannerCard()
+            HolidayBannerCard(onRemoveHoliday = onRemoveHoliday)
             Spacer(modifier = Modifier.height(ITEM_SPACING))
         }
         Text(
@@ -465,18 +576,44 @@ private fun TodayEmptyState(
 }
 
 @Composable
-private fun HolidayBannerCard() {
+private fun HolidayBannerCard(onRemoveHoliday: () -> Unit) {
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .testTag(TEST_TAG_TODAY_HOLIDAY_BANNER),
         color = MaterialTheme.colorScheme.tertiaryContainer,
         shape = MaterialTheme.shapes.medium,
     ) {
-        Text(
-            text = stringResource(R.string.today_holiday_banner),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onTertiaryContainer,
-            modifier = Modifier.padding(CARD_PADDING),
-        )
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = CARD_PADDING, vertical = CARD_INNER_GAP),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(CARD_INNER_GAP),
+        ) {
+            Text(
+                text = stringResource(R.string.today_holiday_banner),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                modifier = Modifier.weight(1f),
+            )
+            OutlinedButton(
+                onClick = onRemoveHoliday,
+                colors =
+                    ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                    ),
+                border = BorderStroke(BANNER_BUTTON_BORDER_WIDTH, MaterialTheme.colorScheme.onTertiaryContainer),
+                modifier =
+                    Modifier
+                        .heightIn(min = MIN_TOUCH_HEIGHT)
+                        .testTag(TEST_TAG_TODAY_BANNER_REMOVE_HOLIDAY),
+            ) {
+                Text(text = stringResource(R.string.today_holiday_remove_button))
+            }
+        }
     }
 }
 

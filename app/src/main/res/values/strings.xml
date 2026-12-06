@@ -133,9 +133,14 @@
     <string name="today_holiday_banner">🏖 Holiday today</string>
     <string name="today_holiday_mark_today">Mark today as holiday</string>
     <string name="today_holiday_mark_tomorrow">Mark tomorrow as holiday</string>
+    <string name="today_holiday_remove_today">Remove today\'s holiday</string>
+    <string name="today_holiday_remove_tomorrow">Remove tomorrow\'s holiday</string>
+    <string name="today_holiday_remove_button">Remove holiday</string>
+    <string name="today_holiday_remove_confirm_body">Remove the holiday? Classes that already ended today will go to Pending so you can answer them. Classes that haven\'t ended yet will ask you as usual.</string>
     <string name="holiday_marked_feedback">🏖 Marked %1$s as a holiday.</string>
     <string name="holiday_already_marked_feedback">🏖 %1$s is already marked as a holiday.</string>
     <string name="holiday_out_of_range">Holidays can only be marked from 7 days ago to 365 days ahead.</string>
+    <string name="today_holiday_removed_feedback">Holiday removed</string>
     <string name="holiday_removed_feedback">Removed holiday for %1$s.</string>
     <string name="timetable_full_week_toggle">Full week</string>
     <string name="timetable_add_class_cd">Add class</string>
