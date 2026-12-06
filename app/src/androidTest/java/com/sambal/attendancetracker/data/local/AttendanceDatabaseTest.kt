@@ -1,0 +1,385 @@
+package com.sambal.attendancetracker.data.local
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.sambal.attendancetracker.data.repository.AttendanceEventRepositoryImpl
+import com.sambal.attendancetracker.data.repository.CheckInRepositoryImpl
+import com.sambal.attendancetracker.data.repository.HolidayRepositoryImpl
+import com.sambal.attendancetracker.data.repository.NotificationLogRepositoryImpl
+import com.sambal.attendancetracker.data.repository.SemesterRepositoryImpl
+import com.sambal.attendancetracker.data.repository.SettingsRepositoryImpl
+import com.sambal.attendancetracker.data.repository.SlotRepositoryImpl
+import com.sambal.attendancetracker.data.repository.SubjectRepositoryImpl
+import com.sambal.attendancetracker.domain.model.Answer
+import com.sambal.attendancetracker.domain.model.CheckIn
+import com.sambal.attendancetracker.domain.model.CheckInStatus
+import com.sambal.attendancetracker.domain.model.DuplicateSubjectException
+import com.sambal.attendancetracker.domain.model.NotificationLogEntry
+import com.sambal.attendancetracker.domain.model.SetupState
+import com.sambal.attendancetracker.domain.model.SlotLimitExceededException
+import com.sambal.attendancetracker.domain.model.SlotOverlapException
+import com.sambal.attendancetracker.domain.model.SubjectLimitExceededException
+import com.sambal.attendancetracker.domain.schedule.TimeRange
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.util.UUID
+
+@RunWith(AndroidJUnit4::class)
+class AttendanceDatabaseTest {
+    private lateinit var database: AttendanceDatabase
+    private lateinit var settingsRepo: SettingsRepositoryImpl
+    private lateinit var semesterRepo: SemesterRepositoryImpl
+    private lateinit var subjectRepo: SubjectRepositoryImpl
+    private lateinit var slotRepo: SlotRepositoryImpl
+    private lateinit var checkInRepo: CheckInRepositoryImpl
+    private lateinit var eventRepo: AttendanceEventRepositoryImpl
+    private lateinit var holidayRepo: HolidayRepositoryImpl
+    private lateinit var notificationLogRepo: NotificationLogRepositoryImpl
+
+    @Before
+    fun setUp() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        database =
+            Room
+                .inMemoryDatabaseBuilder(context, AttendanceDatabase::class.java)
+                .allowMainThreadQueries()
+                .build()
+        settingsRepo = SettingsRepositoryImpl(database, database.settingsDao())
+        semesterRepo = SemesterRepositoryImpl(database, database.semesterDao())
+        subjectRepo =
+            SubjectRepositoryImpl(
+                database = database,
+                semesterDao = database.semesterDao(),
+                subjectDao = database.subjectDao(),
+                slotDao = database.slotDao(),
+            )
+        slotRepo = SlotRepositoryImpl(database, database.slotDao(), database.subjectDao())
+        checkInRepo = CheckInRepositoryImpl(database, database.checkInDao(), database.attendanceEventDao())
+        eventRepo = AttendanceEventRepositoryImpl(database.attendanceEventDao())
+        holidayRepo = HolidayRepositoryImpl(database, database.holidayDao())
+        notificationLogRepo = NotificationLogRepositoryImpl(database.notificationLogDao())
+    }
+
+    @After
+    fun tearDown() {
+        database.close()
+    }
+
+    @Test
+    fun settings_defaultsAndBounds_areEnforced() =
+        runTest {
+            val defaults = settingsRepo.getSettings()
+            assertEquals(50, defaults.periodMinutes)
+            assertEquals(75, defaults.targetPercent)
+            assertEquals(SetupState.IN_PROGRESS, defaults.setupState)
+            assertEquals(0, defaults.setupNextWeekday)
+
+            val updated = settingsRepo.updatePreferences(periodMinutes = 20, targetPercent = 1)
+            assertEquals(20, updated.periodMinutes)
+            assertEquals(1, updated.targetPercent)
+
+            val maxBounds = settingsRepo.updatePreferences(periodMinutes = 180, targetPercent = 99)
+            assertEquals(180, maxBounds.periodMinutes)
+            assertEquals(99, maxBounds.targetPercent)
+
+            assertThrowsIllegalArgument { settingsRepo.updatePreferences(periodMinutes = 19, targetPercent = 75) }
+            assertThrowsIllegalArgument { settingsRepo.updatePreferences(periodMinutes = 181, targetPercent = 75) }
+            assertThrowsIllegalArgument { settingsRepo.updatePreferences(periodMinutes = 50, targetPercent = 0) }
+            assertThrowsIllegalArgument { settingsRepo.updatePreferences(periodMinutes = 50, targetPercent = 100) }
+            assertThrowsIllegalArgument { settingsRepo.updateSetupProgress(SetupState.ACTIVE, -1) }
+            assertThrowsIllegalArgument { settingsRepo.updateSetupProgress(SetupState.ACTIVE, 7) }
+
+            // Failed validations must not overwrite persisted values.
+            val persisted = settingsRepo.getSettings()
+            assertEquals(180, persisted.periodMinutes)
+            assertEquals(99, persisted.targetPercent)
+        }
+
+    @Test
+    fun semesters_autoCreatesSemesterOne_andKeepsSingleCurrent() =
+        runTest {
+            val first = semesterRepo.getOrCreateCurrentSemester()
+            assertEquals("Semester 1", first.name)
+            assertTrue(first.isCurrent)
+
+            val again = semesterRepo.getOrCreateCurrentSemester()
+            assertEquals(first.id, again.id)
+
+            val second = semesterRepo.startNewSemester(name = "Semester 2", startedOn = LocalDate.of(2026, 8, 1))
+            assertTrue(second.isCurrent)
+            assertEquals(second.id, semesterRepo.observeCurrentSemester().first()?.id)
+
+            val allActive = semesterRepo.observeActiveSemesters().first()
+            assertEquals(1, allActive.count { it.isCurrent })
+            val oldPersisted = allActive.first { it.id == first.id }
+            assertFalse(oldPersisted.isCurrent)
+            assertEquals(LocalDate.of(2026, 8, 1), oldPersisted.endedOn)
+        }
+
+    @Test
+    fun subjects_uniquenessRespectsArchiving_andEnforcesThirtySubjectCap() =
+        runTest {
+            val semester = semesterRepo.getOrCreateCurrentSemester()
+            val created = subjectRepo.createSubject(semester.id, "  Data\nStructures  ", 4, 5)
+            assertEquals("Data Structures", created.subject.name)
+            assertEquals("data structures", created.subject.nameKey)
+            assertEquals(4, created.openingBalance?.attendedPeriods)
+            assertEquals(5, created.openingBalance?.totalPeriods)
+
+            // Case, whitespace, and NFKC duplicates are rejected among active subjects.
+            assertThrows<DuplicateSubjectException> {
+                subjectRepo.createSubject(semester.id, "data   structures")
+            }
+            assertThrows<DuplicateSubjectException> {
+                subjectRepo.createSubject(semester.id, "\uFF24ata Structures")
+            }
+
+            // Archiving frees the name for reuse.
+            subjectRepo.archiveSubject(created.subject.id)
+            val recreated = subjectRepo.createSubject(semester.id, "Data Structures")
+            assertEquals("Data Structures", recreated.subject.name)
+
+            // Active subject cap is 30 (recreated is #1; add 29 more).
+            for (index in 2..30) {
+                subjectRepo.createSubject(semester.id, "Subject $index")
+            }
+            assertEquals(30, subjectRepo.observeActiveSubjects(semester.id).first().size)
+
+            val limitException =
+                assertThrows<SubjectLimitExceededException> {
+                    subjectRepo.createSubject(semester.id, "Subject 31")
+                }
+            assertEquals(30, limitException.maxSubjects)
+        }
+
+    @Test
+    fun openingBalance_validatesBounds_andUpdatesExistingSubject() =
+        runTest {
+            val semester = semesterRepo.getOrCreateCurrentSemester()
+            val subject = subjectRepo.createSubject(semester.id, "Maths").subject
+
+            assertThrowsIllegalArgument {
+                subjectRepo.createSubject(semester.id, "Physics", openingAttended = -1, openingTotal = 5)
+            }
+            assertThrowsIllegalArgument {
+                subjectRepo.createSubject(semester.id, "Physics", openingAttended = 6, openingTotal = 5)
+            }
+            assertThrowsIllegalArgument {
+                subjectRepo.upsertOpeningBalance(subject.id, attendedPeriods = 5, totalPeriods = 4)
+            }
+
+            val balance = subjectRepo.upsertOpeningBalance(subject.id, attendedPeriods = 18, totalPeriods = 22)
+            assertEquals(18, balance.attendedPeriods)
+            assertEquals(22, balance.totalPeriods)
+        }
+
+    @Test
+    fun slots_overlapTouchingSelfEditAndCaps_areEnforced() =
+        runTest {
+            val semester = semesterRepo.getOrCreateCurrentSemester()
+            val maths = subjectRepo.createSubject(semester.id, "Maths").subject
+            val chem = subjectRepo.createSubject(semester.id, "Chemistry").subject
+
+            val first =
+                slotRepo.createSlot(
+                    subjectId = maths.id,
+                    weekday = 0,
+                    timeRange = TimeRange(LocalTime.of(9, 0), LocalTime.of(9, 50)),
+                    weight = 1,
+                )
+
+            // Overlapping slot is rejected.
+            val overlap =
+                assertThrows<SlotOverlapException> {
+                    slotRepo.createSlot(
+                        subjectId = chem.id,
+                        weekday = 0,
+                        timeRange = TimeRange(LocalTime.of(9, 30), LocalTime.of(10, 20)),
+                        weight = 1,
+                    )
+                }
+            assertEquals(first.id, overlap.conflictingSlot.id)
+
+            // Touching slot (9:50-10:40) is allowed.
+            val touching =
+                slotRepo.createSlot(
+                    subjectId = chem.id,
+                    weekday = 0,
+                    timeRange = TimeRange(LocalTime.of(9, 50), LocalTime.of(10, 40)),
+                    weight = 1,
+                )
+            assertEquals(LocalTime.of(9, 50), touching.timeRange.start)
+
+            // Self-edit overlaps only with its old self, which is ignored.
+            val edited =
+                slotRepo.updateSlot(
+                    slotId = first.id,
+                    weekday = 0,
+                    timeRange = TimeRange(LocalTime.of(9, 10), LocalTime.of(9, 50)),
+                    weight = 2,
+                )
+            assertEquals(2, edited.weight)
+
+            // Invalid weekday and weight are rejected.
+            assertThrowsIllegalArgument {
+                slotRepo.createSlot(
+                    subjectId = maths.id,
+                    weekday = 7,
+                    timeRange = TimeRange(LocalTime.of(11, 0), LocalTime.of(11, 50)),
+                    weight = 1,
+                )
+            }
+            assertThrowsIllegalArgument {
+                slotRepo.createSlot(
+                    subjectId = maths.id,
+                    weekday = 1,
+                    timeRange = TimeRange(LocalTime.of(11, 0), LocalTime.of(11, 50)),
+                    weight = 3,
+                )
+            }
+
+            // Weekday cap = 12 (2 already on weekday 0, add 10 more).
+            for (slotIndex in 2 until 12) {
+                val startMinute = 11 * 60 + slotIndex * 30
+                slotRepo.createSlot(
+                    subjectId = maths.id,
+                    weekday = 0,
+                    timeRange =
+                        TimeRange(
+                            LocalTime.of(startMinute / 60, startMinute % 60),
+                            LocalTime.of((startMinute + 25) / 60, (startMinute + 25) % 60),
+                        ),
+                    weight = 1,
+                )
+            }
+            assertThrows<SlotLimitExceededException> {
+                slotRepo.createSlot(
+                    subjectId = maths.id,
+                    weekday = 0,
+                    timeRange = TimeRange(LocalTime.of(20, 0), LocalTime.of(20, 30)),
+                    weight = 1,
+                )
+            }
+
+            // Total cap = 60 across the week (12 on weekday 0, fill weekdays 1..4 with 12 each = 60).
+            for (weekday in 1..4) {
+                for (slotIndex in 0 until 12) {
+                    val startMinute = 8 * 60 + slotIndex * 30
+                    slotRepo.createSlot(
+                        subjectId = maths.id,
+                        weekday = weekday,
+                        timeRange =
+                            TimeRange(
+                                LocalTime.of(startMinute / 60, startMinute % 60),
+                                LocalTime.of((startMinute + 25) / 60, (startMinute + 25) % 60),
+                            ),
+                        weight = 1,
+                    )
+                }
+            }
+            assertThrows<SlotLimitExceededException> {
+                slotRepo.createSlot(
+                    subjectId = maths.id,
+                    weekday = 5,
+                    timeRange = TimeRange(LocalTime.of(9, 0), LocalTime.of(9, 50)),
+                    weight = 1,
+                )
+            }
+        }
+
+    @Test
+    fun holidaysAndNotificationLog_andClearAllData_workEndToEnd() =
+        runTest {
+            settingsRepo.getSettings()
+            val semester = semesterRepo.getOrCreateCurrentSemester()
+            val subject = subjectRepo.createSubject(semester.id, "OS", 2, 3).subject
+            val slot =
+                slotRepo.createSlot(
+                    subjectId = subject.id,
+                    weekday = 0,
+                    timeRange = TimeRange(LocalTime.of(9, 0), LocalTime.of(9, 50)),
+                    weight = 1,
+                )
+            val date = LocalDate.of(2026, 12, 7)
+            val checkIn =
+                CheckIn(
+                    id = UUID.randomUUID().toString(),
+                    subjectId = subject.id,
+                    slotId = slot.id,
+                    localDate = date,
+                    timeRange = slot.timeRange,
+                    weight = 1,
+                    dueAt = Instant.parse("2026-12-07T04:20:00Z"),
+                    status = CheckInStatus.NOTIFIED,
+                    updatedAt = Instant.now(),
+                )
+            assertTrue(checkInRepo.insertIdempotently(checkIn))
+            checkInRepo.answerCheckIn(checkIn.id, Answer.ATTENDED)
+
+            val h1 = holidayRepo.addHoliday(date)
+            val h2 = holidayRepo.addHoliday(date)
+            assertEquals(h1.id, h2.id)
+            assertTrue(holidayRepo.isHoliday(date))
+
+            holidayRepo.removeHoliday(date)
+            assertFalse(holidayRepo.isHoliday(date))
+            val reAdded = holidayRepo.addHoliday(date)
+            assertTrue(holidayRepo.isHoliday(reAdded.holidayDate))
+
+            notificationLogRepo.insert(
+                NotificationLogEntry(
+                    id = UUID.randomUUID().toString(),
+                    checkInId = checkIn.id,
+                    scheduledFor = Instant.parse("2026-12-07T04:20:00Z"),
+                    deliveredAt = Instant.parse("2026-12-07T04:21:15Z"),
+                ),
+            )
+            assertEquals(1, notificationLogRepo.getForCheckIn(checkIn.id).size)
+            assertEquals(1, notificationLogRepo.observeRecent(10).first().size)
+
+            settingsRepo.clearAllData()
+
+            val activeSubjects = database.subjectDao().observeActiveWithBalance(semester.id).first()
+            val activeSlots = database.slotDao().observeActive().first()
+            assertNull(database.settingsDao().get())
+            assertNull(database.semesterDao().getCurrent())
+            assertTrue(activeSubjects.isEmpty())
+            assertNull(database.subjectDao().getOpeningBalance(subject.id))
+            assertTrue(activeSlots.isEmpty())
+            assertNull(checkInRepo.getById(checkIn.id))
+            assertTrue(eventRepo.observeAll().first().isEmpty())
+            assertTrue(holidayRepo.observeAll().first().isEmpty())
+            assertTrue(notificationLogRepo.observeRecent(10).first().isEmpty())
+            assertNotNull(settingsRepo.getSettings())
+        }
+
+    private suspend inline fun <reified T : Throwable> assertThrows(block: suspend () -> Unit): T {
+        try {
+            block()
+        } catch (throwable: Throwable) {
+            if (throwable is T) return throwable
+            fail("Expected ${T::class.java.simpleName} but caught ${throwable::class.java.simpleName}")
+        }
+        fail("Expected ${T::class.java.simpleName} to be thrown")
+        throw AssertionError("Unreachable")
+    }
+
+    private suspend fun assertThrowsIllegalArgument(block: suspend () -> Unit) {
+        assertThrows<IllegalArgumentException>(block)
+    }
+}
