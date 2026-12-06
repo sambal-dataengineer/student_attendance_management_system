@@ -349,7 +349,7 @@ private fun SettingsScreenPreview() {
         Surface {
             SettingsScreen(
                 state = SettingsUiState(isLoaded = true),
-                versionName = "1.0",
+                versionName = BuildConfig.VERSION_NAME,
                 snackbarHostState = remember { SnackbarHostState() },
                 onSelectPreset = {},
                 onSelectOther = {},

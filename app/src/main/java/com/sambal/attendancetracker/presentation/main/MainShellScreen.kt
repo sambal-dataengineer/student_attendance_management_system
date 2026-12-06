@@ -26,6 +26,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.sambal.attendancetracker.BuildConfig
 import com.sambal.attendancetracker.R
 import com.sambal.attendancetracker.presentation.navigation.AppRoutes
 import com.sambal.attendancetracker.presentation.settings.SettingsRoute
@@ -231,7 +232,7 @@ private fun MainShellScreenPreview() {
                 settingsTabContent = {
                     SettingsScreen(
                         state = SettingsUiState(isLoaded = true),
-                        versionName = "1.0",
+                        versionName = BuildConfig.VERSION_NAME,
                         snackbarHostState = androidx.compose.material3.SnackbarHostState(),
                         onSelectPreset = {},
                         onSelectOther = {},
