@@ -2,15 +2,6 @@ package com.sambal.attendancetracker.domain.model
 
 import java.time.Instant
 
-private const val DEFAULT_PERIOD_MINUTES = 50
-private const val MIN_PERIOD_MINUTES = 20
-private const val MAX_PERIOD_MINUTES = 180
-private const val DEFAULT_TARGET_PERCENT = 75
-private const val MIN_TARGET_PERCENT = 1
-private const val MAX_TARGET_PERCENT = 99
-private const val MIN_WEEKDAY = 0
-private const val MAX_WEEKDAY = 6
-
 enum class SetupState {
     IN_PROGRESS,
     ACTIVE,
@@ -33,5 +24,16 @@ data class AppSettings(
         require(setupNextWeekday in MIN_WEEKDAY..MAX_WEEKDAY) {
             "Setup weekday must be within $MIN_WEEKDAY..$MAX_WEEKDAY, got $setupNextWeekday."
         }
+    }
+
+    companion object {
+        const val DEFAULT_PERIOD_MINUTES = 50
+        const val MIN_PERIOD_MINUTES = 20
+        const val MAX_PERIOD_MINUTES = 180
+        const val DEFAULT_TARGET_PERCENT = 75
+        const val MIN_TARGET_PERCENT = 1
+        const val MAX_TARGET_PERCENT = 99
+        const val MIN_WEEKDAY = 0
+        const val MAX_WEEKDAY = 6
     }
 }

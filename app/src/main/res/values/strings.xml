@@ -1,3 +1,53 @@
 <resources>
     <string name="app_name">Attendance Tracker</string>
+
+    <!-- Onboarding -->
+    <string name="onboarding_welcome_title">Welcome</string>
+    <string name="onboarding_welcome_body">👋 Hi! I\'m your attendance tracker. I\'ll ask you after each class if you attended, and keep your percentages up to date. First, how long is one class period?</string>
+    <string name="onboarding_continue">Continue</string>
+    <string name="onboarding_next">Next</string>
+    <string name="onboarding_back_cd">Back</string>
+    <string name="onboarding_step_label">Step %1$d of %2$d</string>
+
+    <string name="onboarding_period_title">Class period length</string>
+    <string name="onboarding_period_subtitle">Used to suggest 1-period or 2-period weight when you add classes.</string>
+    <string name="period_chip_minutes">%1$d min</string>
+    <string name="period_chip_other">Other</string>
+    <string name="period_custom_label">Custom length (minutes)</string>
+    <string name="period_custom_placeholder">e.g. 50</string>
+    <string name="period_error_empty">Enter a period length in minutes (for example, 50).</string>
+    <string name="period_error_not_number">Enter a whole number in minutes (for example, 50).</string>
+    <string name="period_error_range">Enter a length between %1$d and %2$d minutes (for example, 50).</string>
+
+    <string name="onboarding_target_title">Target attendance</string>
+    <string name="onboarding_target_explanation">You\'ll see how many classes you can skip or must attend to stay at this target.</string>
+    <string name="target_percent_value">%1$d%%</string>
+    <string name="target_decrease_cd">Decrease target percentage</string>
+    <string name="target_increase_cd">Increase target percentage</string>
+    <string name="target_error_range">Target must be between %1$d%% and %2$d%% (for example, 75).</string>
+
+    <string name="onboarding_done_title">Basics complete</string>
+    <string name="onboarding_done_body">🎉 Nice! Next we\'ll set up your timetable.</string>
+    <string name="onboarding_done_button">Go to app</string>
+
+    <!-- Main shell tabs -->
+    <string name="tab_today">Today</string>
+    <string name="tab_timetable">Timetable</string>
+    <string name="tab_stats">Stats</string>
+    <string name="tab_settings">Settings</string>
+
+    <!-- Placeholder empty states -->
+    <string name="today_empty_title">Nothing scheduled yet</string>
+    <string name="today_empty_body">Your classes will show up here once you set up your timetable.</string>
+    <string name="timetable_empty_title">Your timetable is empty</string>
+    <string name="timetable_empty_body">Add your weekly classes in the next milestone to start getting class-end check-ins.</string>
+    <string name="stats_empty_title">No attendance data yet</string>
+    <string name="stats_empty_body">Your percentages and skip or need counts will appear here once you answer check-ins.</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_period_section">Class period length</string>
+    <string name="settings_target_section">Target attendance</string>
+    <string name="settings_saved_confirmation">Changes saved</string>
+    <string name="settings_app_version">Version %1$s</string>
 </resources>
