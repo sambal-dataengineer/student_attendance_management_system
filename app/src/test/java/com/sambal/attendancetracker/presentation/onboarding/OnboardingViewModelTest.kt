@@ -11,6 +11,7 @@ import com.sambal.attendancetracker.domain.model.TargetValidationResult
 import com.sambal.attendancetracker.domain.repository.OnboardingProgressStore
 import com.sambal.attendancetracker.domain.repository.SemesterRepository
 import com.sambal.attendancetracker.domain.repository.SettingsRepository
+import com.sambal.attendancetracker.domain.schedule.AppTime
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -165,19 +166,21 @@ class OnboardingViewModelTest {
         }
 
     @Test
-    fun basicsDoneContinue_createsSemesterMarksDoneAndNavigatesToMainShell() =
+    fun basicsDoneContinue_createsSemesterMarksBasicsDoneAndAdvancesToTimetableDay() =
         runTest(testDispatcher) {
             val viewModel = OnboardingViewModel(settingsRepository, semesterRepository, progressStore)
             advanceUntilIdle()
 
             viewModel.navEvents.test {
                 viewModel.onBasicsDoneContinue()
-                assertEquals(OnboardingNavEvent.ToMainShell, awaitItem())
+                assertEquals(OnboardingNavEvent.ToStep(OnboardingStep.TIMETABLE_DAY), awaitItem())
             }
 
             coVerify(exactly = 1) { semesterRepository.getOrCreateCurrentSemester() }
             assertTrue(progressStore.current.isBasicsDone)
-            assertEquals(OnboardingStep.BASICS_DONE, progressStore.current.currentStep)
+            assertEquals(OnboardingStep.TIMETABLE_DAY, progressStore.current.currentStep)
+            assertEquals(SetupState.IN_PROGRESS, settingsRepository.current.setupState)
+            assertEquals(AppTime.MONDAY, settingsRepository.current.setupNextWeekday)
         }
 
     @Test
@@ -231,7 +234,15 @@ class OnboardingViewModelTest {
         override suspend fun updateSetupProgress(
             setupState: SetupState,
             setupNextWeekday: Int,
-        ): AppSettings = flow.value
+        ): AppSettings {
+            val updated =
+                flow.value.copy(
+                    setupState = setupState,
+                    setupNextWeekday = setupNextWeekday,
+                )
+            flow.value = updated
+            return updated
+        }
 
         override suspend fun clearAllData() {
             flow.value = AppSettings()
@@ -252,9 +263,18 @@ class OnboardingViewModelTest {
 
         override suspend fun markBasicsDone() {
             flow.value =
-                OnboardingProgress(
-                    currentStep = OnboardingStep.BASICS_DONE,
+                flow.value.copy(
+                    currentStep = OnboardingStep.TIMETABLE_DAY,
                     isBasicsDone = true,
+                )
+        }
+
+        override suspend fun markSetupComplete() {
+            flow.value =
+                OnboardingProgress(
+                    currentStep = OnboardingStep.ALL_SET,
+                    isBasicsDone = true,
+                    isSetupComplete = true,
                 )
         }
 

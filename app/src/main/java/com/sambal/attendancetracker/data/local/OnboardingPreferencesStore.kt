@@ -24,9 +24,11 @@ class OnboardingPreferencesStore
                     OnboardingStep.entries.firstOrNull { it.name == rawStep }
                         ?: OnboardingStep.WELCOME
                 val isBasicsDone = preferences[KEY_BASICS_DONE] ?: false
+                val isSetupComplete = preferences[KEY_SETUP_COMPLETE] ?: false
                 OnboardingProgress(
                     currentStep = step,
                     isBasicsDone = isBasicsDone,
+                    isSetupComplete = isSetupComplete,
                 )
             }
 
@@ -38,8 +40,16 @@ class OnboardingPreferencesStore
 
         override suspend fun markBasicsDone() {
             dataStore.edit { preferences ->
-                preferences[KEY_CURRENT_STEP] = OnboardingStep.BASICS_DONE.name
+                preferences[KEY_CURRENT_STEP] = OnboardingStep.TIMETABLE_DAY.name
                 preferences[KEY_BASICS_DONE] = true
+            }
+        }
+
+        override suspend fun markSetupComplete() {
+            dataStore.edit { preferences ->
+                preferences[KEY_CURRENT_STEP] = OnboardingStep.ALL_SET.name
+                preferences[KEY_BASICS_DONE] = true
+                preferences[KEY_SETUP_COMPLETE] = true
             }
         }
 
@@ -47,11 +57,13 @@ class OnboardingPreferencesStore
             dataStore.edit { preferences ->
                 preferences.remove(KEY_CURRENT_STEP)
                 preferences.remove(KEY_BASICS_DONE)
+                preferences.remove(KEY_SETUP_COMPLETE)
             }
         }
 
         private companion object {
             val KEY_CURRENT_STEP = stringPreferencesKey("onboarding_current_step")
             val KEY_BASICS_DONE = booleanPreferencesKey("onboarding_basics_done")
+            val KEY_SETUP_COMPLETE = booleanPreferencesKey("onboarding_setup_complete")
         }
     }

@@ -15,20 +15,33 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import androidx.navigation.navigation
 import com.sambal.attendancetracker.domain.model.OnboardingStep
+import com.sambal.attendancetracker.domain.schedule.AppTime
 import com.sambal.attendancetracker.presentation.main.MainShellScreen
 import com.sambal.attendancetracker.presentation.onboarding.BasicsDoneScreen
+import com.sambal.attendancetracker.presentation.onboarding.OnboardingAllSetScreen
 import com.sambal.attendancetracker.presentation.onboarding.OnboardingNavEvent
+import com.sambal.attendancetracker.presentation.onboarding.OnboardingOpeningCountsScreen
+import com.sambal.attendancetracker.presentation.onboarding.OnboardingSummaryScreen
+import com.sambal.attendancetracker.presentation.onboarding.OnboardingTimetableDayScreen
+import com.sambal.attendancetracker.presentation.onboarding.OnboardingTimetableNavEvent
+import com.sambal.attendancetracker.presentation.onboarding.OnboardingTimetableViewModel
 import com.sambal.attendancetracker.presentation.onboarding.OnboardingViewModel
 import com.sambal.attendancetracker.presentation.onboarding.PeriodLengthScreen
 import com.sambal.attendancetracker.presentation.onboarding.TargetPercentScreen
 import com.sambal.attendancetracker.presentation.onboarding.WelcomeScreen
 import com.sambal.attendancetracker.presentation.settings.SettingsRoute
+import com.sambal.attendancetracker.presentation.timetable.AddEditClassRoute
+import com.sambal.attendancetracker.presentation.timetable.AddEditClassViewModel
+import com.sambal.attendancetracker.presentation.timetable.TimetableRoute
+import com.sambal.attendancetracker.presentation.today.TodayRoute
 
 @Composable
 fun AttendanceAppRoot(
@@ -36,7 +49,21 @@ fun AttendanceAppRoot(
     rootViewModel: AppRootViewModel = hiltViewModel(),
     onboardingViewModelProvider: @Composable (NavHostController, NavBackStackEntry) -> OnboardingViewModel =
         ::sharedOnboardingViewModel,
+    onboardingTimetableViewModelProvider: @Composable (
+        NavHostController,
+        NavBackStackEntry,
+    ) -> OnboardingTimetableViewModel = ::sharedOnboardingTimetableViewModel,
+    todayTabContent: @Composable () -> Unit = { TodayRoute() },
+    timetableTabContent: @Composable (
+        onAddClass: (Int) -> Unit,
+        onEditClass: (Int, String, String) -> Unit,
+    ) -> Unit = { add, edit ->
+        TimetableRoute(onAddClass = add, onEditClass = edit)
+    },
     settingsTabContent: @Composable () -> Unit = { SettingsRoute() },
+    addEditClassContent: @Composable (NavBackStackEntry, () -> Unit) -> Unit = { _, onBack ->
+        AddEditClassRoute(onNavigateBack = onBack)
+    },
 ) {
     val rootState by rootViewModel.uiState.collectAsStateWithLifecycle()
 
@@ -56,7 +83,11 @@ fun AttendanceAppRoot(
             AttendanceNavHost(
                 readyState = state,
                 onboardingViewModelProvider = onboardingViewModelProvider,
+                onboardingTimetableViewModelProvider = onboardingTimetableViewModelProvider,
+                todayTabContent = todayTabContent,
+                timetableTabContent = timetableTabContent,
                 settingsTabContent = settingsTabContent,
+                addEditClassContent = addEditClassContent,
                 modifier = modifier,
             )
         }
@@ -69,7 +100,21 @@ fun AttendanceNavHost(
     modifier: Modifier = Modifier,
     onboardingViewModelProvider: @Composable (NavHostController, NavBackStackEntry) -> OnboardingViewModel =
         ::sharedOnboardingViewModel,
+    onboardingTimetableViewModelProvider: @Composable (
+        NavHostController,
+        NavBackStackEntry,
+    ) -> OnboardingTimetableViewModel = ::sharedOnboardingTimetableViewModel,
+    todayTabContent: @Composable () -> Unit = { TodayRoute() },
+    timetableTabContent: @Composable (
+        onAddClass: (Int) -> Unit,
+        onEditClass: (Int, String, String) -> Unit,
+    ) -> Unit = { add, edit ->
+        TimetableRoute(onAddClass = add, onEditClass = edit)
+    },
     settingsTabContent: @Composable () -> Unit = { SettingsRoute() },
+    addEditClassContent: @Composable (NavBackStackEntry, () -> Unit) -> Unit = { _, onBack ->
+        AddEditClassRoute(onNavigateBack = onBack)
+    },
 ) {
     val navController = rememberNavController()
     val startDestination =
@@ -148,10 +193,138 @@ fun AttendanceNavHost(
                     },
                 )
             }
+
+            composable(AppRoutes.ONBOARDING_TIMETABLE_DAY) { backStackEntry ->
+                val viewModel = onboardingTimetableViewModelProvider(navController, backStackEntry)
+                val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+                OnboardingTimetableDayScreen(
+                    state = uiState,
+                    onAddClass = { weekday ->
+                        navController.navigate(AppRoutes.addEditClassRoute(weekday = weekday))
+                    },
+                    onEditClass = { weekday, slotId ->
+                        navController.navigate(
+                            AppRoutes.addEditClassRoute(weekday = weekday, slotId = slotId),
+                        )
+                    },
+                    onNoClasses = { viewModel.onCompleteDay(restOfWeekNoClasses = false) },
+                    onRestOfWeekNoClasses = { viewModel.onCompleteDay(restOfWeekNoClasses = true) },
+                    onDoneWithDay = { viewModel.onCompleteDay(restOfWeekNoClasses = false) },
+                    onBack = {
+                        viewModel.onBackPressed(OnboardingStep.TIMETABLE_DAY) { targetStep ->
+                            navigateDirectlyInOnboarding(
+                                navController = navController,
+                                fromStep = OnboardingStep.TIMETABLE_DAY,
+                                toStep = targetStep,
+                            )
+                        }
+                    },
+                )
+            }
+
+            composable(AppRoutes.ONBOARDING_TIMETABLE_SUMMARY) { backStackEntry ->
+                val viewModel = onboardingTimetableViewModelProvider(navController, backStackEntry)
+                val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+                OnboardingSummaryScreen(
+                    state = uiState,
+                    onLooksGood = viewModel::onSummaryLooksGood,
+                    onEditDay = viewModel::onEditDayFromSummary,
+                    onBack = {
+                        viewModel.onBackPressed(OnboardingStep.TIMETABLE_SUMMARY) { targetStep ->
+                            navigateDirectlyInOnboarding(
+                                navController = navController,
+                                fromStep = OnboardingStep.TIMETABLE_SUMMARY,
+                                toStep = targetStep,
+                            )
+                        }
+                    },
+                )
+            }
+
+            composable(AppRoutes.ONBOARDING_OPENING_COUNTS) { backStackEntry ->
+                val viewModel = onboardingTimetableViewModelProvider(navController, backStackEntry)
+                val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+                OnboardingOpeningCountsScreen(
+                    state = uiState,
+                    onAttendedChange = { viewModel.onOpeningInputsChange(it, uiState.openingTotalInput) },
+                    onTotalChange = { viewModel.onOpeningInputsChange(uiState.openingAttendedInput, it) },
+                    onSaveNext = viewModel::onOpeningSaveNext,
+                    onSkipSubject = { viewModel.onOpeningSkip(skipAll = false) },
+                    onSkipAll = { viewModel.onOpeningSkip(skipAll = true) },
+                    onBack = {
+                        viewModel.onBackPressed(OnboardingStep.OPENING_COUNTS) { targetStep ->
+                            navigateDirectlyInOnboarding(
+                                navController = navController,
+                                fromStep = OnboardingStep.OPENING_COUNTS,
+                                toStep = targetStep,
+                            )
+                        }
+                    },
+                )
+            }
+
+            composable(AppRoutes.ONBOARDING_ALL_SET) { backStackEntry ->
+                val viewModel = onboardingTimetableViewModelProvider(navController, backStackEntry)
+                val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+                OnboardingAllSetScreen(
+                    isSaving = uiState.isSaving,
+                    onFinish = viewModel::onAllSetFinish,
+                    onBack = {
+                        viewModel.onBackPressed(OnboardingStep.ALL_SET) { targetStep ->
+                            navigateDirectlyInOnboarding(
+                                navController = navController,
+                                fromStep = OnboardingStep.ALL_SET,
+                                toStep = targetStep,
+                            )
+                        }
+                    },
+                )
+            }
         }
 
         composable(AppRoutes.MAIN_SHELL) {
-            MainShellScreen(settingsTabContent = settingsTabContent)
+            MainShellScreen(
+                onAddClass = { weekday ->
+                    navController.navigate(AppRoutes.addEditClassRoute(weekday = weekday))
+                },
+                onEditClass = { weekday, slotId, focus ->
+                    navController.navigate(
+                        AppRoutes.addEditClassRoute(
+                            weekday = weekday,
+                            slotId = slotId,
+                            focus = focus,
+                        ),
+                    )
+                },
+                todayTabContent = todayTabContent,
+                timetableTabContent = timetableTabContent,
+                settingsTabContent = settingsTabContent,
+            )
+        }
+
+        composable(
+            route = AppRoutes.ADD_EDIT_CLASS,
+            arguments =
+                listOf(
+                    navArgument(AddEditClassViewModel.ARG_WEEKDAY) {
+                        type = NavType.IntType
+                        defaultValue = AppTime.MONDAY
+                    },
+                    navArgument(AddEditClassViewModel.ARG_SLOT_ID) {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    },
+                    navArgument(AddEditClassViewModel.ARG_FOCUS) {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    },
+                ),
+        ) { backStackEntry ->
+            addEditClassContent(backStackEntry) {
+                navController.popBackStack()
+            }
         }
     }
 
@@ -162,6 +335,7 @@ fun AttendanceNavHost(
         }
     if (onboardingGraphEntry != null) {
         val onboardingViewModel = onboardingViewModelProvider(navController, onboardingGraphEntry)
+        val timetableViewModel = onboardingTimetableViewModelProvider(navController, onboardingGraphEntry)
         LaunchedEffect(onboardingViewModel, navController) {
             onboardingViewModel.navEvents.collect { event ->
                 when (event) {
@@ -170,7 +344,24 @@ fun AttendanceNavHost(
                             launchSingleTop = true
                         }
                     }
-                    OnboardingNavEvent.ToMainShell -> {
+                }
+            }
+        }
+        LaunchedEffect(timetableViewModel, navController) {
+            timetableViewModel.navEvents.collect { event ->
+                when (event) {
+                    is OnboardingTimetableNavEvent.ToStep -> {
+                        val targetRoute = event.step.toRoute()
+                        if (event.step == OnboardingStep.TIMETABLE_SUMMARY &&
+                            navController.popBackStack(targetRoute, inclusive = false)
+                        ) {
+                            return@collect
+                        }
+                        navController.navigate(targetRoute) {
+                            launchSingleTop = true
+                        }
+                    }
+                    OnboardingTimetableNavEvent.ToMainShell -> {
                         navController.navigate(AppRoutes.MAIN_SHELL) {
                             popUpTo(AppRoutes.ONBOARDING_GRAPH) {
                                 inclusive = true
@@ -196,6 +387,18 @@ private fun sharedOnboardingViewModel(
     return hiltViewModel(parentEntry)
 }
 
+@Composable
+private fun sharedOnboardingTimetableViewModel(
+    navController: NavHostController,
+    backStackEntry: NavBackStackEntry,
+): OnboardingTimetableViewModel {
+    val parentEntry =
+        remember(backStackEntry) {
+            navController.getBackStackEntry(AppRoutes.ONBOARDING_GRAPH)
+        }
+    return hiltViewModel(parentEntry)
+}
+
 private fun navigateBackInOnboarding(
     navController: NavHostController,
     onboardingViewModel: OnboardingViewModel,
@@ -203,12 +406,22 @@ private fun navigateBackInOnboarding(
 ) {
     val previousStep = currentStep.previousOrNull() ?: return
     onboardingViewModel.onStepBack(currentStep)
-    val previousRoute = previousStep.toRoute()
-    if (navController.previousBackStackEntry?.destination?.route == previousRoute) {
-        navController.popBackStack()
-    } else {
-        navController.navigate(previousRoute) {
-            popUpTo(currentStep.toRoute()) {
+    navigateDirectlyInOnboarding(
+        navController = navController,
+        fromStep = currentStep,
+        toStep = previousStep,
+    )
+}
+
+private fun navigateDirectlyInOnboarding(
+    navController: NavHostController,
+    fromStep: OnboardingStep,
+    toStep: OnboardingStep,
+) {
+    val targetRoute = toStep.toRoute()
+    if (!navController.popBackStack(targetRoute, inclusive = false)) {
+        navController.navigate(targetRoute) {
+            popUpTo(fromStep.toRoute()) {
                 inclusive = true
             }
             launchSingleTop = true

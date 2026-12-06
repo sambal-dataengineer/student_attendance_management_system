@@ -6,10 +6,12 @@ import com.sambal.attendancetracker.domain.model.AppSettings
 import com.sambal.attendancetracker.domain.model.OnboardingStep
 import com.sambal.attendancetracker.domain.model.PeriodValidationResult
 import com.sambal.attendancetracker.domain.model.SettingsValidator
+import com.sambal.attendancetracker.domain.model.SetupState
 import com.sambal.attendancetracker.domain.model.TargetValidationResult
 import com.sambal.attendancetracker.domain.repository.OnboardingProgressStore
 import com.sambal.attendancetracker.domain.repository.SemesterRepository
 import com.sambal.attendancetracker.domain.repository.SettingsRepository
+import com.sambal.attendancetracker.domain.schedule.AppTime
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,8 +38,6 @@ sealed interface OnboardingNavEvent {
     data class ToStep(
         val step: OnboardingStep,
     ) : OnboardingNavEvent
-
-    data object ToMainShell : OnboardingNavEvent
 }
 
 @HiltViewModel
@@ -58,14 +58,15 @@ class OnboardingViewModel
             viewModelScope.launch {
                 val settings = settingsRepository.getSettings()
                 val isPreset = settings.periodMinutes in SettingsValidator.PERIOD_PRESETS
-                _uiState.value =
-                    OnboardingUiState(
+                _uiState.update { state ->
+                    state.copy(
                         isLoaded = true,
                         selectedPresetMinutes = if (isPreset) settings.periodMinutes else null,
                         isOtherSelected = !isPreset,
                         customPeriodInput = if (isPreset) "" else settings.periodMinutes.toString(),
                         targetPercent = settings.targetPercent,
                     )
+                }
             }
         }
 
@@ -183,11 +184,14 @@ class OnboardingViewModel
             if (_uiState.value.isSaving) return
             viewModelScope.launch {
                 _uiState.update { it.copy(isSaving = true) }
-                // TODO(A4): Launch timetable setup flow after basics done.
                 semesterRepository.getOrCreateCurrentSemester()
+                settingsRepository.updateSetupProgress(
+                    setupState = SetupState.IN_PROGRESS,
+                    setupNextWeekday = AppTime.MONDAY,
+                )
                 onboardingProgressStore.markBasicsDone()
                 _uiState.update { it.copy(isSaving = false) }
-                _navEvents.emit(OnboardingNavEvent.ToMainShell)
+                _navEvents.emit(OnboardingNavEvent.ToStep(OnboardingStep.TIMETABLE_DAY))
             }
         }
 

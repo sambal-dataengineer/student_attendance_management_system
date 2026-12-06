@@ -11,5 +11,7 @@ interface OnboardingProgressStore {
 
     suspend fun markBasicsDone()
 
+    suspend fun markSetupComplete()
+
     suspend fun reset()
 }

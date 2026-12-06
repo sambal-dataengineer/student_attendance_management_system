@@ -23,15 +23,22 @@ import com.sambal.attendancetracker.data.local.AttendanceDatabase
 import com.sambal.attendancetracker.data.local.OnboardingPreferencesStore
 import com.sambal.attendancetracker.data.repository.SemesterRepositoryImpl
 import com.sambal.attendancetracker.data.repository.SettingsRepositoryImpl
+import com.sambal.attendancetracker.data.repository.SlotRepositoryImpl
+import com.sambal.attendancetracker.data.repository.SubjectRepositoryImpl
 import com.sambal.attendancetracker.domain.model.AppSettings
 import com.sambal.attendancetracker.domain.model.OnboardingStep
 import com.sambal.attendancetracker.presentation.components.TEST_TAG_CUSTOM_PERIOD_INPUT
 import com.sambal.attendancetracker.presentation.navigation.AppRootViewModel
 import com.sambal.attendancetracker.presentation.navigation.AttendanceAppRoot
+import com.sambal.attendancetracker.presentation.onboarding.OnboardingTimetableViewModel
 import com.sambal.attendancetracker.presentation.onboarding.OnboardingViewModel
 import com.sambal.attendancetracker.presentation.settings.SettingsRoute
 import com.sambal.attendancetracker.presentation.settings.SettingsViewModel
 import com.sambal.attendancetracker.presentation.theme.AttendanceTrackerTheme
+import com.sambal.attendancetracker.presentation.timetable.TimetableRoute
+import com.sambal.attendancetracker.presentation.timetable.TimetableViewModel
+import com.sambal.attendancetracker.presentation.today.TodayRoute
+import com.sambal.attendancetracker.presentation.today.TodayViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -43,6 +50,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
 import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
@@ -54,6 +64,8 @@ class OnboardingAndSettingsUiTest {
     private lateinit var database: AttendanceDatabase
     private lateinit var settingsRepository: SettingsRepositoryImpl
     private lateinit var semesterRepository: SemesterRepositoryImpl
+    private lateinit var subjectRepository: SubjectRepositoryImpl
+    private lateinit var slotRepository: SlotRepositoryImpl
     private lateinit var dataStoreFile: File
     private lateinit var dataStoreScope: CoroutineScope
     private lateinit var dataStore: DataStore<Preferences>
@@ -69,6 +81,19 @@ class OnboardingAndSettingsUiTest {
                 .build()
         settingsRepository = SettingsRepositoryImpl(database, database.settingsDao())
         semesterRepository = SemesterRepositoryImpl(database, database.semesterDao())
+        subjectRepository =
+            SubjectRepositoryImpl(
+                database = database,
+                semesterDao = database.semesterDao(),
+                subjectDao = database.subjectDao(),
+                slotDao = database.slotDao(),
+            )
+        slotRepository =
+            SlotRepositoryImpl(
+                database = database,
+                slotDao = database.slotDao(),
+                subjectDao = database.subjectDao(),
+            )
         dataStoreScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         dataStoreFile = File(context.cacheDir, "ui_test_${UUID.randomUUID()}.preferences_pb")
         dataStore =
@@ -125,6 +150,12 @@ class OnboardingAndSettingsUiTest {
         composeRule.onNodeWithText(context.getString(R.string.onboarding_done_body)).assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.onboarding_done_button)).performClick()
 
+        composeRule
+            .onNodeWithText(context.getString(R.string.onboarding_rest_of_week_no_classes))
+            .performClick()
+        composeRule.onNodeWithText(context.getString(R.string.onboarding_looks_good)).performClick()
+        composeRule.onNodeWithText(context.getString(R.string.onboarding_all_set_button)).performClick()
+
         composeRule.onNode(hasText(context.getString(R.string.tab_today)) and isSelectable()).assertIsDisplayed()
         composeRule.onNode(hasText(context.getString(R.string.tab_timetable)) and isSelectable()).assertIsDisplayed()
         composeRule.onNode(hasText(context.getString(R.string.tab_stats)) and isSelectable()).assertIsDisplayed()
@@ -154,12 +185,35 @@ class OnboardingAndSettingsUiTest {
     }
 
     private fun launchAppRoot() {
-        val rootViewModel = AppRootViewModel(progressStore)
+        val fixedClock = Clock.fixed(Instant.parse("2026-12-07T06:00:00Z"), ZoneOffset.UTC)
+        val rootViewModel = AppRootViewModel(progressStore, settingsRepository)
         val onboardingViewModel =
             OnboardingViewModel(
                 settingsRepository = settingsRepository,
                 semesterRepository = semesterRepository,
                 onboardingProgressStore = progressStore,
+            )
+        val timetableSetupViewModel =
+            OnboardingTimetableViewModel(
+                settingsRepository = settingsRepository,
+                semesterRepository = semesterRepository,
+                onboardingProgressStore = progressStore,
+                subjectRepository = subjectRepository,
+                slotRepository = slotRepository,
+            )
+        val todayViewModel =
+            TodayViewModel(
+                clock = fixedClock,
+                semesterRepository = semesterRepository,
+                subjectRepository = subjectRepository,
+                slotRepository = slotRepository,
+            )
+        val timetableViewModel =
+            TimetableViewModel(
+                clock = fixedClock,
+                semesterRepository = semesterRepository,
+                subjectRepository = subjectRepository,
+                slotRepository = slotRepository,
             )
         val settingsViewModel = SettingsViewModel(settingsRepository)
 
@@ -168,6 +222,15 @@ class OnboardingAndSettingsUiTest {
                 AttendanceAppRoot(
                     rootViewModel = rootViewModel,
                     onboardingViewModelProvider = { _, _ -> onboardingViewModel },
+                    onboardingTimetableViewModelProvider = { _, _ -> timetableSetupViewModel },
+                    todayTabContent = { TodayRoute(viewModel = todayViewModel) },
+                    timetableTabContent = { add, edit ->
+                        TimetableRoute(
+                            onAddClass = add,
+                            onEditClass = edit,
+                            viewModel = timetableViewModel,
+                        )
+                    },
                     settingsTabContent = { SettingsRoute(viewModel = settingsViewModel) },
                 )
             }

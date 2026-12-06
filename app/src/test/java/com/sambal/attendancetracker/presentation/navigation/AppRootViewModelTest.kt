@@ -1,9 +1,12 @@
 package com.sambal.attendancetracker.presentation.navigation
 
 import app.cash.turbine.test
+import com.sambal.attendancetracker.domain.model.AppSettings
 import com.sambal.attendancetracker.domain.model.OnboardingProgress
 import com.sambal.attendancetracker.domain.model.OnboardingStep
+import com.sambal.attendancetracker.domain.model.SetupState
 import com.sambal.attendancetracker.domain.repository.OnboardingProgressStore
+import com.sambal.attendancetracker.domain.repository.SettingsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -35,7 +38,8 @@ class AppRootViewModelTest {
     fun freshStore_startsAtWelcomeOnboarding() =
         runTest(testDispatcher) {
             val store = FakeOnboardingProgressStore(OnboardingProgress())
-            val viewModel = AppRootViewModel(store)
+            val settingsRepo = FakeSettingsRepository(AppSettings(setupState = SetupState.IN_PROGRESS))
+            val viewModel = AppRootViewModel(store, settingsRepo)
 
             viewModel.uiState.test {
                 assertEquals(AppRootUiState.Loading, awaitItem())
@@ -59,7 +63,8 @@ class AppRootViewModelTest {
                         isBasicsDone = false,
                     ),
                 )
-            val viewModel = AppRootViewModel(store)
+            val settingsRepo = FakeSettingsRepository(AppSettings(setupState = SetupState.IN_PROGRESS))
+            val viewModel = AppRootViewModel(store, settingsRepo)
 
             viewModel.uiState.test {
                 assertEquals(AppRootUiState.Loading, awaitItem())
@@ -78,23 +83,77 @@ class AppRootViewModelTest {
         }
 
     @Test
-    fun completedOnboarding_startsAtMainShell() =
+    fun basicsDoneWithIncompleteSetup_startsAtTimetableDay() =
         runTest(testDispatcher) {
             val store =
                 FakeOnboardingProgressStore(
                     OnboardingProgress(
                         currentStep = OnboardingStep.BASICS_DONE,
                         isBasicsDone = true,
+                        isSetupComplete = false,
                     ),
                 )
-            val viewModel = AppRootViewModel(store)
+            val settingsRepo = FakeSettingsRepository(AppSettings(setupState = SetupState.IN_PROGRESS))
+            val viewModel = AppRootViewModel(store, settingsRepo)
+
+            viewModel.uiState.test {
+                assertEquals(AppRootUiState.Loading, awaitItem())
+                assertEquals(
+                    AppRootUiState.Ready(
+                        startAtMainShell = false,
+                        initialStep = OnboardingStep.TIMETABLE_DAY,
+                    ),
+                    awaitItem(),
+                )
+            }
+        }
+
+    @Test
+    fun resumedMidTimetable_startsAtStoredStepWithoutMainShell() =
+        runTest(testDispatcher) {
+            val store =
+                FakeOnboardingProgressStore(
+                    OnboardingProgress(
+                        currentStep = OnboardingStep.OPENING_COUNTS,
+                        isBasicsDone = true,
+                        isSetupComplete = false,
+                    ),
+                )
+            val settingsRepo = FakeSettingsRepository(AppSettings(setupState = SetupState.IN_PROGRESS))
+            val viewModel = AppRootViewModel(store, settingsRepo)
+
+            viewModel.uiState.test {
+                assertEquals(AppRootUiState.Loading, awaitItem())
+                assertEquals(
+                    AppRootUiState.Ready(
+                        startAtMainShell = false,
+                        initialStep = OnboardingStep.OPENING_COUNTS,
+                    ),
+                    awaitItem(),
+                )
+            }
+        }
+
+    @Test
+    fun activeSetup_startsAtMainShell() =
+        runTest(testDispatcher) {
+            val store =
+                FakeOnboardingProgressStore(
+                    OnboardingProgress(
+                        currentStep = OnboardingStep.ALL_SET,
+                        isBasicsDone = true,
+                        isSetupComplete = true,
+                    ),
+                )
+            val settingsRepo = FakeSettingsRepository(AppSettings(setupState = SetupState.ACTIVE))
+            val viewModel = AppRootViewModel(store, settingsRepo)
 
             viewModel.uiState.test {
                 assertEquals(AppRootUiState.Loading, awaitItem())
                 assertEquals(
                     AppRootUiState.Ready(
                         startAtMainShell = true,
-                        initialStep = OnboardingStep.BASICS_DONE,
+                        initialStep = OnboardingStep.ALL_SET,
                     ),
                     awaitItem(),
                 )
@@ -113,14 +172,47 @@ class AppRootViewModelTest {
 
         override suspend fun markBasicsDone() {
             state.value =
-                OnboardingProgress(
-                    currentStep = OnboardingStep.BASICS_DONE,
+                state.value.copy(
+                    currentStep = OnboardingStep.TIMETABLE_DAY,
                     isBasicsDone = true,
+                )
+        }
+
+        override suspend fun markSetupComplete() {
+            state.value =
+                OnboardingProgress(
+                    currentStep = OnboardingStep.ALL_SET,
+                    isBasicsDone = true,
+                    isSetupComplete = true,
                 )
         }
 
         override suspend fun reset() {
             state.value = OnboardingProgress()
+        }
+    }
+
+    private class FakeSettingsRepository(
+        initial: AppSettings,
+    ) : SettingsRepository {
+        private val state = MutableStateFlow(initial)
+
+        override fun observeSettings(): Flow<AppSettings> = state
+
+        override suspend fun getSettings(): AppSettings = state.value
+
+        override suspend fun updatePreferences(
+            periodMinutes: Int,
+            targetPercent: Int,
+        ): AppSettings = state.value
+
+        override suspend fun updateSetupProgress(
+            setupState: SetupState,
+            setupNextWeekday: Int,
+        ): AppSettings = state.value
+
+        override suspend fun clearAllData() {
+            state.value = AppSettings()
         }
     }
 }

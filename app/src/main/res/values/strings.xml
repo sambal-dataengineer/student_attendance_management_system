@@ -1,6 +1,23 @@
 <resources>
     <string name="app_name">Attendance Tracker</string>
 
+    <!-- Weekdays -->
+    <string name="weekday_mon">Monday</string>
+    <string name="weekday_tue">Tuesday</string>
+    <string name="weekday_wed">Wednesday</string>
+    <string name="weekday_thu">Thursday</string>
+    <string name="weekday_fri">Friday</string>
+    <string name="weekday_sat">Saturday</string>
+    <string name="weekday_sun">Sunday</string>
+
+    <string name="weekday_short_mon">Mon</string>
+    <string name="weekday_short_tue">Tue</string>
+    <string name="weekday_short_wed">Wed</string>
+    <string name="weekday_short_thu">Thu</string>
+    <string name="weekday_short_fri">Fri</string>
+    <string name="weekday_short_sat">Sat</string>
+    <string name="weekday_short_sun">Sun</string>
+
     <!-- Onboarding -->
     <string name="onboarding_welcome_title">Welcome</string>
     <string name="onboarding_welcome_body">👋 Hi! I\'m your attendance tracker. I\'ll ask you after each class if you attended, and keep your percentages up to date. First, how long is one class period?</string>
@@ -28,7 +45,69 @@
 
     <string name="onboarding_done_title">Basics complete</string>
     <string name="onboarding_done_body">🎉 Nice! Next we\'ll set up your timetable.</string>
-    <string name="onboarding_done_button">Go to app</string>
+    <string name="onboarding_done_button">Set up timetable</string>
+
+    <!-- Onboarding timetable setup -->
+    <string name="onboarding_day_prompt">Any classes on %1$s?</string>
+    <string name="onboarding_day_subtitle">Add your classes for %1$s, or skip if your day is free.</string>
+    <string name="onboarding_add_class">Add a class</string>
+    <string name="onboarding_add_another_class">Add another class</string>
+    <string name="onboarding_no_classes">No classes</string>
+    <string name="onboarding_rest_of_week_no_classes">Rest of week: no classes</string>
+    <string name="onboarding_done_with_day">Done with %1$s</string>
+
+    <string name="onboarding_summary_title">Your weekly timetable</string>
+    <string name="onboarding_summary_subtitle">Review your classes before finishing setup.</string>
+    <string name="onboarding_looks_good">Looks good</string>
+    <string name="onboarding_edit_day">Edit a day</string>
+    <string name="onboarding_edit_day_dialog_title">Choose a day to edit</string>
+
+    <string name="onboarding_opening_title">Starting attendance</string>
+    <string name="onboarding_opening_subtitle">Optional: enter periods already attended out of total held so far (for example, 18 / 22).</string>
+    <string name="onboarding_opening_subject_counter">Subject %1$d of %2$d</string>
+    <string name="onboarding_opening_attended_label">Attended periods</string>
+    <string name="onboarding_opening_total_label">Total periods</string>
+    <string name="onboarding_opening_save_next">Save &amp; next</string>
+    <string name="onboarding_opening_skip">Skip</string>
+    <string name="onboarding_opening_skip_all">Skip all</string>
+    <string name="opening_balance_error_invalid_numbers">Enter whole numbers 0 or greater for both fields (for example, 18 and 22).</string>
+    <string name="opening_balance_error_attended_exceeds_total">Attended periods cannot exceed total periods (for example, 18 / 22).</string>
+    <string name="opening_balance_error_incomplete">Enter both attended and total periods, or tap Skip.</string>
+
+    <string name="onboarding_all_set_title">All set</string>
+    <string name="onboarding_all_set_body">🎉 You\'re all set! I\'ll remind you when each class ends.</string>
+    <string name="onboarding_all_set_button">Go to app</string>
+
+    <!-- Add / Edit class -->
+    <string name="add_class_title">Add class</string>
+    <string name="edit_class_title">Edit class</string>
+    <string name="add_edit_day_label">Day: %1$s</string>
+    <string name="add_edit_subject_section">Subject</string>
+    <string name="add_edit_new_subject_chip">New subject</string>
+    <string name="add_edit_subject_name_label">Subject name</string>
+    <string name="add_edit_subject_name_placeholder">e.g. Maths</string>
+    <string name="subject_error_empty">Enter a subject name (for example, Maths).</string>
+    <string name="subject_error_too_long">That name is too long. Please keep it under 40 characters.</string>
+    <string name="subject_error_select_or_create">Choose an existing subject or create a new one.</string>
+    <string name="subject_duplicate_prompt">You already have %1$s. Use that one?</string>
+    <string name="subject_duplicate_use_existing">Use that one</string>
+    <string name="subject_duplicate_keep_editing">Keep editing</string>
+    <string name="add_edit_opening_toggle">Opening counts (optional)</string>
+    <string name="add_edit_time_section">Time</string>
+    <string name="add_edit_start_time_label">Start time</string>
+    <string name="add_edit_end_time_label">End time</string>
+    <string name="time_picker_confirm">OK</string>
+    <string name="time_picker_cancel">Cancel</string>
+    <string name="time_error_end_before_start">The end time must be after the start time.</string>
+    <string name="slot_overlap_warning">This overlaps with %1$s on %2$s (%3$s). Please pick a time that doesn\'t clash.</string>
+    <string name="add_edit_weight_section">Class weight</string>
+    <string name="weight_one_period">1 period</string>
+    <string name="weight_two_periods">2 periods</string>
+    <string name="weight_needs_choice_prompt">I can handle classes of 1 or 2 periods. Which should this one be?</string>
+    <string name="add_edit_save">Save</string>
+    <string name="cap_error_subjects">You\'ve reached the limit of 30 subjects for this semester.</string>
+    <string name="cap_error_slots_per_day">You can have at most 12 classes on one day.</string>
+    <string name="cap_error_slots_total">You can have at most 60 classes in total.</string>
 
     <!-- Main shell tabs -->
     <string name="tab_today">Today</string>
@@ -36,11 +115,25 @@
     <string name="tab_stats">Stats</string>
     <string name="tab_settings">Settings</string>
 
-    <!-- Placeholder empty states -->
-    <string name="today_empty_title">Nothing scheduled yet</string>
-    <string name="today_empty_body">Your classes will show up here once you set up your timetable.</string>
+    <!-- Shared class display -->
+    <string name="slot_two_periods_badge">(2 periods)</string>
+
+    <!-- Today & Timetable -->
+    <string name="today_empty_title">No classes today 🎉</string>
+    <string name="today_empty_body">Enjoy your free day, or add classes in Timetable anytime.</string>
+    <string name="timetable_full_week_toggle">Full week</string>
+    <string name="timetable_add_class_cd">Add class</string>
+    <string name="timetable_day_empty">No classes on %1$s</string>
     <string name="timetable_empty_title">Your timetable is empty</string>
-    <string name="timetable_empty_body">Add your weekly classes in the next milestone to start getting class-end check-ins.</string>
+    <string name="timetable_empty_body">Tap + to add your classes and build your weekly schedule.</string>
+    <string name="slot_action_change_time">Change time</string>
+    <string name="slot_action_change_weight">Change weight</string>
+    <string name="slot_action_delete">Delete</string>
+    <string name="slot_delete_title">Delete this class?</string>
+    <string name="slot_delete_body">Future classes for this slot will stop. Past attendance records won\'t be changed.</string>
+    <string name="slot_delete_confirm">Delete</string>
+
+    <!-- Placeholder Stats -->
     <string name="stats_empty_title">No attendance data yet</string>
     <string name="stats_empty_body">Your percentages and skip or need counts will appear here once you answer check-ins.</string>
 

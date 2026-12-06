@@ -31,6 +31,12 @@ import com.sambal.attendancetracker.presentation.settings.SettingsRoute
 import com.sambal.attendancetracker.presentation.settings.SettingsScreen
 import com.sambal.attendancetracker.presentation.settings.SettingsUiState
 import com.sambal.attendancetracker.presentation.theme.AttendanceTrackerTheme
+import com.sambal.attendancetracker.presentation.timetable.TimetableRoute
+import com.sambal.attendancetracker.presentation.timetable.TimetableScreen
+import com.sambal.attendancetracker.presentation.timetable.TimetableUiState
+import com.sambal.attendancetracker.presentation.today.TodayRoute
+import com.sambal.attendancetracker.presentation.today.TodayScreen
+import com.sambal.attendancetracker.presentation.today.TodayUiState
 
 private const val ZERO_INSET = 0
 
@@ -64,6 +70,18 @@ enum class MainTab(
 @Composable
 fun MainShellScreen(
     modifier: Modifier = Modifier,
+    onAddClass: (weekday: Int) -> Unit = {},
+    onEditClass: (weekday: Int, slotId: String, focus: String) -> Unit = { _, _, _ -> },
+    todayTabContent: @Composable () -> Unit = { TodayRoute() },
+    timetableTabContent: @Composable (
+        onAddClass: (Int) -> Unit,
+        onEditClass: (Int, String, String) -> Unit,
+    ) -> Unit = { add, edit ->
+        TimetableRoute(
+            onAddClass = add,
+            onEditClass = edit,
+        )
+    },
     settingsTabContent: @Composable () -> Unit = { SettingsRoute() },
 ) {
     val tabNavController = rememberNavController()
@@ -112,18 +130,10 @@ fun MainShellScreen(
                     .consumeWindowInsets(innerPadding),
         ) {
             composable(AppRoutes.TAB_TODAY) {
-                PlaceholderTabScreen(
-                    tabTitle = stringResource(R.string.tab_today),
-                    emptyTitle = stringResource(R.string.today_empty_title),
-                    emptyBody = stringResource(R.string.today_empty_body),
-                )
+                todayTabContent()
             }
             composable(AppRoutes.TAB_TIMETABLE) {
-                PlaceholderTabScreen(
-                    tabTitle = stringResource(R.string.tab_timetable),
-                    emptyTitle = stringResource(R.string.timetable_empty_title),
-                    emptyBody = stringResource(R.string.timetable_empty_body),
-                )
+                timetableTabContent(onAddClass, onEditClass)
             }
             composable(AppRoutes.TAB_STATS) {
                 PlaceholderTabScreen(
@@ -146,6 +156,24 @@ private fun MainShellScreenPreview() {
     AttendanceTrackerTheme {
         Surface {
             MainShellScreen(
+                todayTabContent = {
+                    TodayScreen(state = TodayUiState(isLoaded = true))
+                },
+                timetableTabContent = { _, _ ->
+                    TimetableScreen(
+                        state = TimetableUiState(isLoaded = true),
+                        onSelectWeekday = {},
+                        onToggleFullWeek = {},
+                        onAddClass = {},
+                        onSlotTapped = {},
+                        onDismissActionSheet = {},
+                        onChangeTime = {},
+                        onChangeWeight = {},
+                        onRequestDelete = {},
+                        onDismissDeleteDialog = {},
+                        onConfirmDelete = {},
+                    )
+                },
                 settingsTabContent = {
                     SettingsScreen(
                         state = SettingsUiState(isLoaded = true),

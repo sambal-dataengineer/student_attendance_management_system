@@ -1,0 +1,384 @@
+package com.sambal.attendancetracker.presentation
+
+import android.content.Context
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
+import androidx.lifecycle.SavedStateHandle
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.sambal.attendancetracker.R
+import com.sambal.attendancetracker.data.local.AttendanceDatabase
+import com.sambal.attendancetracker.data.local.OnboardingPreferencesStore
+import com.sambal.attendancetracker.data.repository.CheckInRepositoryImpl
+import com.sambal.attendancetracker.data.repository.SemesterRepositoryImpl
+import com.sambal.attendancetracker.data.repository.SettingsRepositoryImpl
+import com.sambal.attendancetracker.data.repository.SlotRepositoryImpl
+import com.sambal.attendancetracker.data.repository.SubjectRepositoryImpl
+import com.sambal.attendancetracker.domain.model.CheckIn
+import com.sambal.attendancetracker.domain.model.CheckInStatus
+import com.sambal.attendancetracker.domain.model.SetupState
+import com.sambal.attendancetracker.domain.schedule.AppTime
+import com.sambal.attendancetracker.domain.schedule.TimeRange
+import com.sambal.attendancetracker.presentation.navigation.AppRootViewModel
+import com.sambal.attendancetracker.presentation.navigation.AttendanceAppRoot
+import com.sambal.attendancetracker.presentation.onboarding.OnboardingTimetableViewModel
+import com.sambal.attendancetracker.presentation.onboarding.OnboardingViewModel
+import com.sambal.attendancetracker.presentation.settings.SettingsRoute
+import com.sambal.attendancetracker.presentation.settings.SettingsViewModel
+import com.sambal.attendancetracker.presentation.theme.AttendanceTrackerTheme
+import com.sambal.attendancetracker.presentation.timetable.AddEditClassRoute
+import com.sambal.attendancetracker.presentation.timetable.AddEditClassViewModel
+import com.sambal.attendancetracker.presentation.timetable.TEST_TAG_SAVE_CLASS_BUTTON
+import com.sambal.attendancetracker.presentation.timetable.TEST_TAG_SUBJECT_NAME_INPUT
+import com.sambal.attendancetracker.presentation.timetable.TimetableRoute
+import com.sambal.attendancetracker.presentation.timetable.TimetableViewModel
+import com.sambal.attendancetracker.presentation.today.TodayRoute
+import com.sambal.attendancetracker.presentation.today.TodayViewModel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneOffset
+import java.util.UUID
+
+@RunWith(AndroidJUnit4::class)
+class TimetableAndTodayUiTest {
+    @get:Rule
+    val composeRule = createAndroidComposeRule<ComponentActivity>()
+
+    private lateinit var context: Context
+    private lateinit var database: AttendanceDatabase
+    private lateinit var settingsRepository: SettingsRepositoryImpl
+    private lateinit var semesterRepository: SemesterRepositoryImpl
+    private lateinit var subjectRepository: SubjectRepositoryImpl
+    private lateinit var slotRepository: SlotRepositoryImpl
+    private lateinit var checkInRepository: CheckInRepositoryImpl
+    private lateinit var dataStoreFile: File
+    private lateinit var dataStoreScope: CoroutineScope
+    private lateinit var dataStore: DataStore<Preferences>
+    private lateinit var progressStore: OnboardingPreferencesStore
+
+    // 2026-12-07T06:00:00Z = Monday in IST (weekday = 0).
+    private val mondayClock: Clock =
+        Clock.fixed(Instant.parse("2026-12-07T06:00:00Z"), ZoneOffset.UTC)
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        database =
+            Room
+                .inMemoryDatabaseBuilder(context, AttendanceDatabase::class.java)
+                .allowMainThreadQueries()
+                .build()
+        settingsRepository = SettingsRepositoryImpl(database, database.settingsDao())
+        semesterRepository = SemesterRepositoryImpl(database, database.semesterDao())
+        subjectRepository =
+            SubjectRepositoryImpl(
+                database = database,
+                semesterDao = database.semesterDao(),
+                subjectDao = database.subjectDao(),
+                slotDao = database.slotDao(),
+            )
+        slotRepository =
+            SlotRepositoryImpl(
+                database = database,
+                slotDao = database.slotDao(),
+                subjectDao = database.subjectDao(),
+            )
+        checkInRepository =
+            CheckInRepositoryImpl(
+                database = database,
+                checkInDao = database.checkInDao(),
+                attendanceEventDao = database.attendanceEventDao(),
+            )
+        dataStoreScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        dataStoreFile = File(context.cacheDir, "timetable_ui_${UUID.randomUUID()}.preferences_pb")
+        dataStore =
+            PreferenceDataStoreFactory.create(
+                scope = dataStoreScope,
+                produceFile = { dataStoreFile },
+            )
+        progressStore = OnboardingPreferencesStore(dataStore)
+    }
+
+    @After
+    fun tearDown() {
+        database.close()
+        dataStoreScope.cancel()
+        dataStoreFile.delete()
+    }
+
+    @Test
+    fun addClassOnMonday_finishOnboarding_displaysInTimetableAndToday() {
+        runBlocking {
+            semesterRepository.getOrCreateCurrentSemester()
+            settingsRepository.updateSetupProgress(SetupState.IN_PROGRESS, AppTime.MONDAY)
+            progressStore.markBasicsDone()
+        }
+
+        launchAppRoot()
+
+        composeRule.onNodeWithText(context.getString(R.string.onboarding_add_class)).performClick()
+        composeRule.onNodeWithTag(TEST_TAG_SUBJECT_NAME_INPUT).performTextInput("Maths")
+        composeRule.onNodeWithTag(TEST_TAG_SAVE_CLASS_BUTTON).performClick()
+
+        composeRule.onNodeWithText("Maths").assertIsDisplayed()
+        composeRule.onNodeWithText("9:00 AM \u2013 9:50 AM").assertIsDisplayed()
+
+        composeRule
+            .onNodeWithText(
+                context.getString(
+                    R.string.onboarding_done_with_day,
+                    context.getString(R.string.weekday_mon),
+                ),
+            ).performClick()
+        composeRule
+            .onNodeWithText(context.getString(R.string.onboarding_rest_of_week_no_classes))
+            .performClick()
+        composeRule.onNodeWithText(context.getString(R.string.onboarding_looks_good)).performClick()
+        composeRule.onNodeWithText(context.getString(R.string.onboarding_opening_skip_all)).performClick()
+        composeRule.onNodeWithText(context.getString(R.string.onboarding_all_set_button)).performClick()
+
+        // Monday is Today according to mondayClock.
+        composeRule.onNodeWithText("Maths").assertIsDisplayed()
+        composeRule.onNodeWithText("9:00 AM \u2013 9:50 AM").assertIsDisplayed()
+
+        composeRule.onNode(hasText(context.getString(R.string.tab_timetable)) and isSelectable()).performClick()
+        composeRule.onNodeWithText("Maths").assertIsDisplayed()
+        composeRule.onNodeWithText("9:00 AM \u2013 9:50 AM").assertIsDisplayed()
+    }
+
+    @Test
+    fun liveOverlapWarning_appearsAndDisablesSaveUntilResolved() {
+        val viewModel =
+            runBlocking {
+                val sem = semesterRepository.getOrCreateCurrentSemester()
+                val maths = subjectRepository.createSubject(sem.id, "Maths")
+                slotRepository.createSlot(
+                    subjectId = maths.subject.id,
+                    weekday = AppTime.MONDAY,
+                    timeRange = TimeRange(LocalTime.of(9, 0), LocalTime.of(9, 50)),
+                    weight = 1,
+                )
+                AddEditClassViewModel(
+                    savedStateHandle = SavedStateHandle(mapOf(AddEditClassViewModel.ARG_WEEKDAY to AppTime.MONDAY)),
+                    semesterRepository = semesterRepository,
+                    subjectRepository = subjectRepository,
+                    slotRepository = slotRepository,
+                    settingsRepository = settingsRepository,
+                )
+            }
+
+        composeRule.setContent {
+            AttendanceTrackerTheme {
+                AddEditClassRoute(
+                    onNavigateBack = {},
+                    viewModel = viewModel,
+                )
+            }
+        }
+
+        val expectedWarning =
+            context.getString(
+                R.string.slot_overlap_warning,
+                "Maths",
+                context.getString(R.string.weekday_mon),
+                "9:00 AM \u2013 9:50 AM",
+            )
+        composeRule.onNodeWithText(expectedWarning).assertIsDisplayed()
+        composeRule.onNodeWithTag(TEST_TAG_SAVE_CLASS_BUTTON).assertIsNotEnabled()
+
+        // Touching slot 9:50 - 10:40 resolves overlap and enables Save.
+        composeRule.runOnIdle {
+            viewModel.onStartTimeSelected(9, 50)
+            viewModel.onEndTimeSelected(10, 40)
+        }
+        composeRule.onNodeWithText(expectedWarning).assertDoesNotExist()
+        composeRule.onNodeWithTag(TEST_TAG_SAVE_CLASS_BUTTON).assertIsEnabled()
+    }
+
+    @Test
+    fun resumedMidTimetable_opensAtStoredWeekdayWithPriorClassesIntact() {
+        runBlocking {
+            val sem = semesterRepository.getOrCreateCurrentSemester()
+            val maths = subjectRepository.createSubject(sem.id, "Maths")
+            slotRepository.createSlot(
+                subjectId = maths.subject.id,
+                weekday = AppTime.MONDAY,
+                timeRange = TimeRange(LocalTime.of(9, 0), LocalTime.of(9, 50)),
+                weight = 1,
+            )
+            // Interrupted after Tuesday -> Wednesday (weekday = 2).
+            settingsRepository.updateSetupProgress(SetupState.IN_PROGRESS, setupNextWeekday = 2)
+            progressStore.markBasicsDone()
+        }
+
+        launchAppRoot()
+
+        val wedPrompt =
+            context.getString(
+                R.string.onboarding_day_prompt,
+                context.getString(R.string.weekday_wed),
+            )
+        composeRule.onNodeWithText(wedPrompt).assertIsDisplayed()
+        runBlocking {
+            assertEquals(SetupState.IN_PROGRESS, settingsRepository.getSettings().setupState)
+            assertEquals(1, slotRepository.getSlotsForWeekday(AppTime.MONDAY).size)
+        }
+    }
+
+    @Test
+    fun editingSlot_keepsPastCheckInSnapshotUnchanged_andSoftDeleteHidesSlotOnly() =
+        runBlocking {
+            val sem = semesterRepository.getOrCreateCurrentSemester()
+            val maths = subjectRepository.createSubject(sem.id, "Maths")
+            val slot =
+                slotRepository.createSlot(
+                    subjectId = maths.subject.id,
+                    weekday = AppTime.MONDAY,
+                    timeRange = TimeRange(LocalTime.of(9, 0), LocalTime.of(9, 50)),
+                    weight = 1,
+                )
+            val checkIn =
+                CheckIn(
+                    id = "checkin-1",
+                    subjectId = maths.subject.id,
+                    slotId = slot.id,
+                    localDate = LocalDate.of(2026, 12, 7),
+                    timeRange = slot.timeRange,
+                    weight = slot.weight,
+                    dueAt = Instant.parse("2026-12-07T04:20:00Z"),
+                    status = CheckInStatus.SCHEDULED,
+                    updatedAt = Instant.parse("2026-12-07T03:00:00Z"),
+                )
+            assertTrue(checkInRepository.insertIdempotently(checkIn))
+
+            // Edit slot time & weight (E5/E19: must bump version & updatedAt, and leave checkIn untouched).
+            val edited =
+                slotRepository.updateSlot(
+                    slotId = slot.id,
+                    weekday = AppTime.MONDAY,
+                    timeRange = TimeRange(LocalTime.of(10, 0), LocalTime.of(11, 40)),
+                    weight = 2,
+                )
+            assertEquals(2, edited.version)
+            assertTrue(edited.updatedAt.isAfter(slot.updatedAt) || edited.updatedAt == slot.updatedAt)
+            assertEquals(LocalTime.of(10, 0), edited.timeRange.start)
+            assertEquals(2, edited.weight)
+
+            val savedCheckIn = checkInRepository.getById("checkin-1")!!
+            assertEquals(LocalTime.of(9, 0), savedCheckIn.timeRange.start)
+            assertEquals(LocalTime.of(9, 50), savedCheckIn.timeRange.end)
+            assertEquals(1, savedCheckIn.weight)
+
+            // Soft delete via TimetableViewModel removes slot from Timetable while keeping CheckIn row.
+            slotRepository.archiveSlot(slot.id)
+            assertTrue(slotRepository.observeActiveSlots().first().isEmpty())
+            val persistedCheckIn = checkInRepository.getById("checkin-1")
+            assertNotNull(persistedCheckIn)
+            assertEquals(slot.id, persistedCheckIn!!.slotId)
+        }
+
+    private fun launchAppRoot() {
+        val rootViewModel = AppRootViewModel(progressStore, settingsRepository)
+        val onboardingViewModel =
+            OnboardingViewModel(
+                settingsRepository = settingsRepository,
+                semesterRepository = semesterRepository,
+                onboardingProgressStore = progressStore,
+            )
+        val timetableSetupViewModel =
+            OnboardingTimetableViewModel(
+                settingsRepository = settingsRepository,
+                semesterRepository = semesterRepository,
+                onboardingProgressStore = progressStore,
+                subjectRepository = subjectRepository,
+                slotRepository = slotRepository,
+            )
+        val todayViewModel =
+            TodayViewModel(
+                clock = mondayClock,
+                semesterRepository = semesterRepository,
+                subjectRepository = subjectRepository,
+                slotRepository = slotRepository,
+            )
+        val timetableViewModel =
+            TimetableViewModel(
+                clock = mondayClock,
+                semesterRepository = semesterRepository,
+                subjectRepository = subjectRepository,
+                slotRepository = slotRepository,
+            )
+        val settingsViewModel = SettingsViewModel(settingsRepository)
+
+        composeRule.setContent {
+            AttendanceTrackerTheme {
+                AttendanceAppRoot(
+                    rootViewModel = rootViewModel,
+                    onboardingViewModelProvider = { _, _ -> onboardingViewModel },
+                    onboardingTimetableViewModelProvider = { _, _ -> timetableSetupViewModel },
+                    todayTabContent = { TodayRoute(viewModel = todayViewModel) },
+                    timetableTabContent = { add, edit ->
+                        TimetableRoute(
+                            onAddClass = add,
+                            onEditClass = edit,
+                            viewModel = timetableViewModel,
+                        )
+                    },
+                    settingsTabContent = { SettingsRoute(viewModel = settingsViewModel) },
+                    addEditClassContent = { entry, onBack ->
+                        val weekday =
+                            entry.arguments?.getInt(AddEditClassViewModel.ARG_WEEKDAY) ?: AppTime.MONDAY
+                        val slotId = entry.arguments?.getString(AddEditClassViewModel.ARG_SLOT_ID)
+                        val focus = entry.arguments?.getString(AddEditClassViewModel.ARG_FOCUS)
+                        val handle =
+                            SavedStateHandle(
+                                buildMap {
+                                    put(AddEditClassViewModel.ARG_WEEKDAY, weekday)
+                                    if (slotId != null) put(AddEditClassViewModel.ARG_SLOT_ID, slotId)
+                                    if (focus != null) put(AddEditClassViewModel.ARG_FOCUS, focus)
+                                },
+                            )
+                        val vm =
+                            AddEditClassViewModel(
+                                savedStateHandle = handle,
+                                semesterRepository = semesterRepository,
+                                subjectRepository = subjectRepository,
+                                slotRepository = slotRepository,
+                                settingsRepository = settingsRepository,
+                            )
+                        AddEditClassRoute(onNavigateBack = onBack, viewModel = vm)
+                    },
+                )
+            }
+        }
+    }
+}
