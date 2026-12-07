@@ -622,6 +622,93 @@ class AttendanceDatabaseTest {
             assertEquals(3, allSubjects.size)
         }
 
+    @Test
+    fun trackedCounts_ignoreOpeningBalanceCancelledAndHoliday_andPortalUpdateReplacesOpeningOnly() =
+        runTest {
+            val sem = semesterRepo.getOrCreateCurrentSemester()
+            val cn = subjectRepo.createSubject(sem.id, "CN", openingAttended = 20, openingTotal = 25).subject
+            val slot =
+                slotRepo.createSlot(
+                    subjectId = cn.id,
+                    weekday = 0,
+                    timeRange = TimeRange(LocalTime.of(9, 0), LocalTime.of(9, 50)),
+                    weight = 1,
+                )
+
+            suspend fun addAnswered(
+                dayOffset: Long,
+                answer: Answer,
+                weight: Int = 1,
+            ) {
+                val date = LocalDate.of(2026, 12, 1).plusDays(dayOffset)
+                val id = UUID.randomUUID().toString()
+                checkInRepo.insertIdempotently(
+                    CheckIn(
+                        id = id,
+                        subjectId = cn.id,
+                        slotId = slot.id,
+                        localDate = date,
+                        timeRange = slot.timeRange,
+                        weight = weight,
+                        dueAt = Instant.parse("2026-12-07T04:20:00Z"),
+                        status = CheckInStatus.NOTIFIED,
+                        updatedAt = Instant.now(),
+                    ),
+                )
+                checkInRepo.answerCheckIn(
+                    checkInId = id,
+                    answer = answer,
+                    answeredAt = Instant.parse("2026-12-07T04:25:00Z"),
+                )
+            }
+
+            addAnswered(0, Answer.ATTENDED)
+            addAnswered(1, Answer.PARTIAL, weight = 2)
+            addAnswered(2, Answer.ABSENT)
+            addAnswered(3, Answer.BUNKED)
+            addAnswered(4, Answer.CANCELLED)
+            addAnswered(5, Answer.HOLIDAY)
+
+            val trackedMap = checkInRepo.observeTrackedSubjectCounts(sem.id).first()
+            // Attended = 1 + 1 = 2; Total = 1 + 2 + 1 + 1 = 5 (cancelled & holiday = 0; opening ignored).
+            assertEquals(2, trackedMap[cn.id]?.attended)
+            assertEquals(5, trackedMap[cn.id]?.total)
+
+            val eventsBeforeUpdate = eventRepo.observeAll().first().size
+
+            // First portal update to 30/36 -> opening becomes 28/31 (existing row bumps version 1 -> 2).
+            subjectRepo.upsertOpeningBalance(cn.id, attendedPeriods = 28, totalPeriods = 31)
+            val firstEntity = database.subjectDao().getOpeningBalance(cn.id)!!
+            assertEquals(2, firstEntity.version)
+            val afterFirst = checkInRepo.observeSubjectCounts(sem.id).first()[cn.id]!!
+            assertEquals(30, afterFirst.attended)
+            assertEquals(36, afterFirst.total)
+
+            // Subsequent answered class adds on top of 30/36 -> 31/37.
+            addAnswered(6, Answer.ATTENDED)
+            val afterNewClass = checkInRepo.observeSubjectCounts(sem.id).first()[cn.id]!!
+            assertEquals(31, afterNewClass.attended)
+            assertEquals(37, afterNewClass.total)
+
+            // Second portal update replaces previous opening balance cleanly and bumps version 2 -> 3.
+            subjectRepo.upsertOpeningBalance(cn.id, attendedPeriods = 37, totalPeriods = 44)
+            val secondEntity = database.subjectDao().getOpeningBalance(cn.id)!!
+            assertEquals(3, secondEntity.version)
+            assertTrue(secondEntity.updatedAt >= firstEntity.updatedAt)
+            val afterSecond = checkInRepo.observeSubjectCounts(sem.id).first()[cn.id]!!
+            // Tracked is now 3/6; opening 37/44 + 3/6 = 40/50.
+            assertEquals(40, afterSecond.attended)
+            assertEquals(50, afterSecond.total)
+            // Only the 7 answered check-ins generated events; opening balance updates generated none.
+            assertEquals(eventsBeforeUpdate + 1, eventRepo.observeAll().first().size)
+
+            // Subject without an existing opening_balances row creates version 1 on first portal update.
+            val os = subjectRepo.createSubject(sem.id, "OS").subject
+            assertNull(database.subjectDao().getOpeningBalance(os.id))
+            subjectRepo.upsertOpeningBalance(os.id, attendedPeriods = 10, totalPeriods = 12)
+            assertEquals(1, database.subjectDao().getOpeningBalance(os.id)!!.version)
+        }
+
     private fun createOpenHelperFromExportedSchema(
         context: Context,
         dbName: String,

@@ -3,6 +3,7 @@ package com.sambal.attendancetracker.presentation.timetable
 import android.content.res.Configuration
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,6 +17,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -31,11 +34,18 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -49,6 +59,7 @@ import com.sambal.attendancetracker.presentation.components.SlotDisplayItem
 import com.sambal.attendancetracker.presentation.components.weekdayFullNameRes
 import com.sambal.attendancetracker.presentation.components.weekdayShortNameRes
 import com.sambal.attendancetracker.presentation.theme.AttendanceTrackerTheme
+import kotlinx.coroutines.flow.distinctUntilChanged
 import java.time.LocalTime
 
 private val LIST_PADDING = 16.dp
@@ -62,6 +73,13 @@ private val ICON_TEXT_GAP = 16.dp
 private val TAB_EDGE_PADDING = 8.dp
 private val ACTION_CHIP_END_PADDING = 12.dp
 private const val ZERO_INSET = 0
+private const val WEEKDAY_COUNT = 7
+
+const val TEST_TAG_TIMETABLE_PAGER = "timetable_pager"
+
+fun timetableDayTabTag(day: Int): String = "timetable_day_tab_$day"
+
+fun timetableDayPageTag(day: Int): String = "timetable_day_page_$day"
 
 @Composable
 fun TimetableRoute(
@@ -144,66 +162,17 @@ fun TimetableScreen(
                     .fillMaxSize()
                     .padding(innerPadding),
         ) {
-            if (!state.isFullWeek) {
-                PrimaryScrollableTabRow(
-                    selectedTabIndex = state.selectedWeekday,
-                    edgePadding = TAB_EDGE_PADDING,
-                ) {
-                    for (day in AppTime.MONDAY..AppTime.SUNDAY) {
-                        Tab(
-                            selected = state.selectedWeekday == day,
-                            onClick = { onSelectWeekday(day) },
-                            text = { Text(text = stringResource(weekdayShortNameRes(day))) },
-                        )
-                    }
-                }
-            }
-
-            when {
-                state.isFullWeek -> {
-                    FullWeekList(
-                        slotsByWeekday = state.slotsByWeekday,
-                        onSlotTapped = onSlotTapped,
-                    )
-                }
-                state.isLoaded && !state.hasAnyClasses -> {
-                    TimetableEmptyState(
-                        title = stringResource(R.string.timetable_empty_title),
-                        body = stringResource(R.string.timetable_empty_body),
-                    )
-                }
-                else -> {
-                    val daySlots = state.slotsByWeekday[state.selectedWeekday].orEmpty()
-                    if (state.isLoaded && daySlots.isEmpty()) {
-                        TimetableEmptyState(
-                            title =
-                                stringResource(
-                                    R.string.timetable_day_empty,
-                                    stringResource(weekdayFullNameRes(state.selectedWeekday)),
-                                ),
-                            body = stringResource(R.string.timetable_empty_body),
-                        )
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding =
-                                PaddingValues(
-                                    start = LIST_PADDING,
-                                    top = LIST_PADDING,
-                                    end = LIST_PADDING,
-                                    bottom = FAB_BOTTOM_CLEARANCE,
-                                ),
-                            verticalArrangement = Arrangement.spacedBy(ITEM_SPACING),
-                        ) {
-                            items(items = daySlots, key = { it.id }) { item ->
-                                ClassSlotCard(
-                                    item = item,
-                                    onClick = { onSlotTapped(item) },
-                                )
-                            }
-                        }
-                    }
-                }
+            if (state.isFullWeek) {
+                FullWeekList(
+                    slotsByWeekday = state.slotsByWeekday,
+                    onSlotTapped = onSlotTapped,
+                )
+            } else {
+                DayPagerTimetableContent(
+                    state = state,
+                    onSelectWeekday = onSelectWeekday,
+                    onSlotTapped = onSlotTapped,
+                )
             }
         }
     }
@@ -249,6 +218,136 @@ fun TimetableScreen(
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun DayPagerTimetableContent(
+    state: TimetableUiState,
+    onSelectWeekday: (Int) -> Unit,
+    onSlotTapped: (SlotDisplayItem) -> Unit,
+) {
+    val pagerState =
+        rememberPagerState(
+            initialPage = state.selectedWeekday.coerceIn(AppTime.MONDAY, AppTime.SUNDAY),
+            pageCount = { WEEKDAY_COUNT },
+        )
+    val latestSelectedWeekday by rememberUpdatedState(state.selectedWeekday)
+
+    // Update ViewModel state only when user swipe settles so mid-animation tab taps never bounce back.
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }
+            .distinctUntilChanged()
+            .collect { settledDay ->
+                if (settledDay != latestSelectedWeekday) {
+                    onSelectWeekday(settledDay)
+                }
+            }
+    }
+
+    LaunchedEffect(state.selectedWeekday) {
+        if (pagerState.currentPage != state.selectedWeekday) {
+            pagerState.animateScrollToPage(state.selectedWeekday)
+        }
+    }
+
+    PrimaryScrollableTabRow(
+        selectedTabIndex = pagerState.currentPage,
+        edgePadding = TAB_EDGE_PADDING,
+    ) {
+        for (day in AppTime.MONDAY..AppTime.SUNDAY) {
+            val fullDayName = stringResource(weekdayFullNameRes(day))
+            Tab(
+                selected = pagerState.currentPage == day,
+                onClick = { onSelectWeekday(day) },
+                modifier =
+                    Modifier
+                        .semantics { contentDescription = fullDayName }
+                        .testTag(timetableDayTabTag(day)),
+                text = { Text(text = stringResource(weekdayShortNameRes(day))) },
+            )
+        }
+    }
+
+    val selectedDayName = stringResource(weekdayFullNameRes(pagerState.currentPage))
+    val pagerAnnouncement = stringResource(R.string.timetable_selected_day_cd, selectedDayName)
+    HorizontalPager(
+        state = pagerState,
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .semantics { stateDescription = pagerAnnouncement }
+                .testTag(TEST_TAG_TIMETABLE_PAGER),
+    ) { day ->
+        DayTimetablePage(
+            day = day,
+            isLoaded = state.isLoaded,
+            hasAnyClasses = state.hasAnyClasses,
+            daySlots = state.slotsByWeekday[day].orEmpty(),
+            onSlotTapped = onSlotTapped,
+        )
+    }
+}
+
+@Composable
+private fun DayTimetablePage(
+    day: Int,
+    isLoaded: Boolean,
+    hasAnyClasses: Boolean,
+    daySlots: List<SlotDisplayItem>,
+    onSlotTapped: (SlotDisplayItem) -> Unit,
+) {
+    val pageTag = timetableDayPageTag(day)
+    when {
+        !isLoaded -> {
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .testTag(pageTag),
+            )
+        }
+        !hasAnyClasses -> {
+            TimetableEmptyState(
+                title = stringResource(R.string.timetable_empty_title),
+                body = stringResource(R.string.timetable_empty_body),
+                modifier = Modifier.testTag(pageTag),
+            )
+        }
+        daySlots.isEmpty() -> {
+            TimetableEmptyState(
+                title =
+                    stringResource(
+                        R.string.timetable_day_empty,
+                        stringResource(weekdayFullNameRes(day)),
+                    ),
+                body = stringResource(R.string.timetable_empty_body),
+                modifier = Modifier.testTag(pageTag),
+            )
+        }
+        else -> {
+            LazyColumn(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .testTag(pageTag),
+                contentPadding =
+                    PaddingValues(
+                        start = LIST_PADDING,
+                        top = LIST_PADDING,
+                        end = LIST_PADDING,
+                        bottom = FAB_BOTTOM_CLEARANCE,
+                    ),
+                verticalArrangement = Arrangement.spacedBy(ITEM_SPACING),
+            ) {
+                items(items = daySlots, key = { it.id }) { item ->
+                    ClassSlotCard(
+                        item = item,
+                        onClick = { onSlotTapped(item) },
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -301,10 +400,11 @@ private fun FullWeekList(
 private fun TimetableEmptyState(
     title: String,
     body: String,
+    modifier: Modifier = Modifier,
 ) {
     Column(
         modifier =
-            Modifier
+            modifier
                 .fillMaxSize()
                 .padding(EMPTY_PADDING),
         verticalArrangement = Arrangement.Center,

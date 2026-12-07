@@ -16,6 +16,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
+import androidx.lifecycle.SavedStateHandle
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -328,6 +329,7 @@ class OnboardingAndSettingsUiTest {
             )
         val timetableViewModel =
             TimetableViewModel(
+                savedStateHandle = SavedStateHandle(),
                 clock = fixedClock,
                 semesterRepository = semesterRepository,
                 subjectRepository = subjectRepository,
@@ -370,7 +372,9 @@ class OnboardingAndSettingsUiTest {
                             viewModel = timetableViewModel,
                         )
                     },
-                    statsTabContent = { StatsRoute(viewModel = statsViewModel) },
+                    statsTabContent = { onOpenUpdate ->
+                        StatsRoute(onOpenUpdate = onOpenUpdate, viewModel = statsViewModel)
+                    },
                     settingsTabContent = { actions ->
                         SettingsRoute(
                             onOpenReliableReminders = actions.onOpenReliableReminders,

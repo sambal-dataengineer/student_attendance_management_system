@@ -23,6 +23,9 @@ interface CheckInRepository {
     /** Observes aggregated AttendanceCount for a single [subjectId]. */
     fun observeSubjectCount(subjectId: String): Flow<AttendanceCount?>
 
+    /** Observes check-in-only AttendanceCount (excluding opening balances) per active subject. */
+    fun observeTrackedSubjectCounts(semesterId: String): Flow<Map<String, AttendanceCount>>
+
     /** Observes all answered check-ins ordered most recently answered first. */
     fun observeAnswered(): Flow<List<CheckIn>>
 

@@ -1,5 +1,6 @@
 package com.sambal.attendancetracker.presentation.today
 
+import androidx.lifecycle.SavedStateHandle
 import app.cash.turbine.test
 import com.sambal.attendancetracker.domain.model.Answer
 import com.sambal.attendancetracker.domain.model.AppSettings
@@ -276,6 +277,7 @@ class TodayAndTimetableViewModelTest {
 
             val viewModel =
                 TimetableViewModel(
+                    savedStateHandle = SavedStateHandle(),
                     clock = mutableClock,
                     semesterRepository = semesterRepository,
                     subjectRepository = subjectRepository,
@@ -310,6 +312,53 @@ class TodayAndTimetableViewModelTest {
                     ?.map { it.subjectName }
             assertEquals(listOf("Maths"), tuesdayAfter)
             collectJob.cancel()
+        }
+
+    @Test
+    fun timetableViewModel_selectedWeekday_ignoresOutOfBounds_andSurvivesRecreation() =
+        runTest(testDispatcher) {
+            val savedStateHandle = SavedStateHandle()
+            val firstVm =
+                TimetableViewModel(
+                    savedStateHandle = savedStateHandle,
+                    clock = mutableClock,
+                    semesterRepository = semesterRepository,
+                    subjectRepository = subjectRepository,
+                    slotRepository = slotRepository,
+                    alarmScheduler = AlarmScheduler {},
+                )
+            val firstJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { firstVm.uiState.collect() }
+            advanceUntilIdle()
+
+            // Initial weekday matches IST clock (Tuesday = 1).
+            assertEquals(1, firstVm.uiState.value.selectedWeekday)
+
+            // Out-of-bounds weekdays are ignored (no wrap-around).
+            firstVm.onSelectWeekday(-1)
+            firstVm.onSelectWeekday(7)
+            advanceUntilIdle()
+            assertEquals(1, firstVm.uiState.value.selectedWeekday)
+
+            // Selecting Friday (4) persists across ViewModel recreation.
+            firstVm.onSelectWeekday(4)
+            advanceUntilIdle()
+            assertEquals(4, firstVm.uiState.value.selectedWeekday)
+            firstJob.cancel()
+
+            val recreatedVm =
+                TimetableViewModel(
+                    savedStateHandle = savedStateHandle,
+                    clock = mutableClock,
+                    semesterRepository = semesterRepository,
+                    subjectRepository = subjectRepository,
+                    slotRepository = slotRepository,
+                    alarmScheduler = AlarmScheduler {},
+                )
+            val secondJob =
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { recreatedVm.uiState.collect() }
+            advanceUntilIdle()
+            assertEquals(4, recreatedVm.uiState.value.selectedWeekday)
+            secondJob.cancel()
         }
 
     private val cancelledCheckInIds = mutableListOf<String>()

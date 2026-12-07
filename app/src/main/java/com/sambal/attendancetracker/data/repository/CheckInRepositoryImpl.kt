@@ -79,6 +79,13 @@ class CheckInRepositoryImpl internal constructor(
             row?.let { AttendanceCount(attended = it.attended, total = it.total) }
         }
 
+    override fun observeTrackedSubjectCounts(semesterId: String): Flow<Map<String, AttendanceCount>> =
+        checkInDao.observeTrackedSubjectCounts(semesterId).map { rows ->
+            rows.associate { row ->
+                row.subjectId to AttendanceCount(attended = row.attended, total = row.total)
+            }
+        }
+
     override fun observeAnswered(): Flow<List<CheckIn>> =
         checkInDao.observeAnswered().map { entities -> entities.map { it.toDomain() } }
 

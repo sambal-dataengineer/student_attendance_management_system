@@ -629,6 +629,7 @@ class TimetableAndTodayUiTest {
             )
         val timetableViewModel =
             TimetableViewModel(
+                savedStateHandle = SavedStateHandle(),
                 clock = mondayClock,
                 semesterRepository = semesterRepository,
                 subjectRepository = subjectRepository,
@@ -690,7 +691,9 @@ class TimetableAndTodayUiTest {
                             viewModel = timetableViewModel,
                         )
                     },
-                    statsTabContent = { StatsRoute(viewModel = statsViewModel) },
+                    statsTabContent = { onOpenUpdate ->
+                        StatsRoute(onOpenUpdate = onOpenUpdate, viewModel = statsViewModel)
+                    },
                     settingsTabContent = { actions ->
                         SettingsRoute(
                             onOpenReliableReminders = actions.onOpenReliableReminders,

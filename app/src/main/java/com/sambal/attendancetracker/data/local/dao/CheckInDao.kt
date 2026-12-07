@@ -92,6 +92,26 @@ interface CheckInDao {
 
     @Query(
         """
+        SELECT
+            s.id AS subjectId,
+            COALESCE(SUM(
+                CASE WHEN c.answer IN ('ATTENDED', 'PARTIAL', 'ABSENT', 'BUNKED')
+                     THEN c.attendedPeriods ELSE 0 END
+            ), 0) AS attended,
+            COALESCE(SUM(
+                CASE WHEN c.answer IN ('ATTENDED', 'PARTIAL', 'ABSENT', 'BUNKED')
+                     THEN c.weight ELSE 0 END
+            ), 0) AS total
+        FROM subjects s
+        LEFT JOIN check_ins c ON c.subjectId = s.id
+        WHERE s.semesterId = :semesterId AND s.archivedAt IS NULL
+        GROUP BY s.id
+        """,
+    )
+    fun observeTrackedSubjectCounts(semesterId: String): Flow<List<SubjectAttendanceRaw>>
+
+    @Query(
+        """
         SELECT * FROM check_ins
         WHERE answer IS NOT NULL
         ORDER BY answeredAt DESC, updatedAt DESC, rowid DESC

@@ -50,6 +50,7 @@ import com.sambal.attendancetracker.presentation.settings.ReliableRemindersRoute
 import com.sambal.attendancetracker.presentation.settings.SemesterRoute
 import com.sambal.attendancetracker.presentation.settings.SettingsRoute
 import com.sambal.attendancetracker.presentation.stats.StatsRoute
+import com.sambal.attendancetracker.presentation.stats.UpdateAttendanceRoute
 import com.sambal.attendancetracker.presentation.timetable.AddEditClassRoute
 import com.sambal.attendancetracker.presentation.timetable.AddEditClassViewModel
 import com.sambal.attendancetracker.presentation.timetable.TimetableRoute
@@ -82,7 +83,9 @@ fun AttendanceAppRoot(
     ) -> Unit = { add, edit ->
         TimetableRoute(onAddClass = add, onEditClass = edit)
     },
-    statsTabContent: @Composable () -> Unit = { StatsRoute() },
+    statsTabContent: @Composable (onOpenUpdate: () -> Unit) -> Unit = { openUpdate ->
+        StatsRoute(onOpenUpdate = openUpdate)
+    },
     settingsTabContent: @Composable (SettingsNavActions) -> Unit = { actions ->
         SettingsRoute(
             onOpenReliableReminders = actions.onOpenReliableReminders,
@@ -98,6 +101,9 @@ fun AttendanceAppRoot(
     },
     historyScreenContent: @Composable (() -> Unit) -> Unit = { onBack ->
         HistoryRoute(onNavigateBack = onBack)
+    },
+    updateAttendanceContent: @Composable (() -> Unit) -> Unit = { onBack ->
+        UpdateAttendanceRoute(onNavigateBack = onBack)
     },
     addEditClassContent: @Composable (NavBackStackEntry, () -> Unit) -> Unit = { _, onBack ->
         AddEditClassRoute(onNavigateBack = onBack)
@@ -159,6 +165,7 @@ fun AttendanceAppRoot(
                     settingsTabContent = settingsTabContent,
                     pendingScreenContent = pendingScreenContent,
                     historyScreenContent = historyScreenContent,
+                    updateAttendanceContent = updateAttendanceContent,
                     addEditClassContent = addEditClassContent,
                     notificationPermissionContent = notificationPermissionContent,
                     reliableRemindersContent = reliableRemindersContent,
@@ -201,7 +208,9 @@ fun AttendanceNavHost(
     ) -> Unit = { add, edit ->
         TimetableRoute(onAddClass = add, onEditClass = edit)
     },
-    statsTabContent: @Composable () -> Unit = { StatsRoute() },
+    statsTabContent: @Composable (onOpenUpdate: () -> Unit) -> Unit = { openUpdate ->
+        StatsRoute(onOpenUpdate = openUpdate)
+    },
     settingsTabContent: @Composable (SettingsNavActions) -> Unit = { actions ->
         SettingsRoute(
             onOpenReliableReminders = actions.onOpenReliableReminders,
@@ -217,6 +226,9 @@ fun AttendanceNavHost(
     },
     historyScreenContent: @Composable (() -> Unit) -> Unit = { onBack ->
         HistoryRoute(onNavigateBack = onBack)
+    },
+    updateAttendanceContent: @Composable (() -> Unit) -> Unit = { onBack ->
+        UpdateAttendanceRoute(onNavigateBack = onBack)
     },
     addEditClassContent: @Composable (NavBackStackEntry, () -> Unit) -> Unit = { _, onBack ->
         AddEditClassRoute(onNavigateBack = onBack)
@@ -481,6 +493,11 @@ fun AttendanceNavHost(
                         launchSingleTop = true
                     }
                 },
+                onOpenUpdateStats = {
+                    navController.navigate(AppRoutes.STATS_UPDATE) {
+                        launchSingleTop = true
+                    }
+                },
                 onOpenReliableReminders = settingsActions.onOpenReliableReminders,
                 onOpenNotificationPermission = settingsActions.onOpenNotificationPermission,
                 onOpenSemester = settingsActions.onOpenSemester,
@@ -502,6 +519,12 @@ fun AttendanceNavHost(
 
         composable(AppRoutes.CHECKIN_HISTORY) {
             historyScreenContent {
+                navController.popBackStack()
+            }
+        }
+
+        composable(AppRoutes.STATS_UPDATE) {
+            updateAttendanceContent {
                 navController.popBackStack()
             }
         }

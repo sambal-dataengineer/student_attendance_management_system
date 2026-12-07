@@ -144,6 +144,7 @@
     <string name="holiday_removed_feedback">Removed holiday for %1$s.</string>
     <string name="timetable_full_week_toggle">Full week</string>
     <string name="timetable_add_class_cd">Add class</string>
+    <string name="timetable_selected_day_cd">Showing %1$s</string>
     <string name="timetable_day_empty">No classes on %1$s</string>
     <string name="timetable_empty_title">Your timetable is empty</string>
     <string name="timetable_empty_body">Tap + to add your classes and build your weekly schedule.</string>
@@ -229,6 +230,19 @@
     <string name="stats_what_if_result">Result: %1$d%% (%2$d/%3$d periods)</string>
     <string name="stats_what_if_result_no_data">Result: No data yet (%1$d/%2$d periods)</string>
     <string name="stats_what_if_tap_hint">Tap for what-if calculator</string>
+    <string name="stats_action_update">Update</string>
+    <string name="stats_action_update_cd">Update attendance from college portal</string>
+    <string name="update_attendance_title">Update</string>
+    <string name="update_attendance_empty">No subjects yet</string>
+    <string name="update_attendance_ratio">%1$d/%2$d</string>
+    <string name="update_attendance_attended_label">Attended</string>
+    <string name="update_attendance_total_label">Total</string>
+    <string name="update_attendance_save">Save</string>
+    <string name="update_attendance_saved">Updated</string>
+    <string name="update_attendance_error_attended_exceeds_total">Attended can\'t be more than total.</string>
+    <string name="update_attendance_error_total_below_tracked">Total can\'t be less than %1$d, the classes you\'ve answered in the app.</string>
+    <string name="update_attendance_error_attended_below_tracked">Attended can\'t be less than %1$d, the classes you\'ve answered in the app.</string>
+    <string name="update_attendance_error_dont_add_up">These numbers don\'t add up.</string>
 
     <!-- Settings -->
     <string name="settings_title">Settings</string>

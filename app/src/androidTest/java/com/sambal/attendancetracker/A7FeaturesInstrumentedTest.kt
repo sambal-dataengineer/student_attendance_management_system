@@ -10,12 +10,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -23,9 +26,13 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
+import androidx.lifecycle.SavedStateHandle
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -61,10 +68,12 @@ import com.sambal.attendancetracker.domain.usecase.CalculateWhatIf
 import com.sambal.attendancetracker.domain.usecase.EnsureCheckIns
 import com.sambal.attendancetracker.domain.usecase.MarkHoliday
 import com.sambal.attendancetracker.domain.usecase.ObservePendingCheckIns
+import com.sambal.attendancetracker.domain.usecase.ObservePortalSubjects
 import com.sambal.attendancetracker.domain.usecase.ObserveStats
 import com.sambal.attendancetracker.domain.usecase.RemoveHoliday
 import com.sambal.attendancetracker.domain.usecase.StartNewSemester
 import com.sambal.attendancetracker.domain.usecase.UndoLastAnswer
+import com.sambal.attendancetracker.domain.usecase.UpdateSubjectFromPortal
 import com.sambal.attendancetracker.presentation.checkin.PendingRoute
 import com.sambal.attendancetracker.presentation.checkin.PendingViewModel
 import com.sambal.attendancetracker.presentation.components.answerButtonTag
@@ -102,9 +111,22 @@ import com.sambal.attendancetracker.presentation.settings.holidayRowTag
 import com.sambal.attendancetracker.presentation.settings.writeCsvToOutputStream
 import com.sambal.attendancetracker.presentation.stats.StatsRoute
 import com.sambal.attendancetracker.presentation.stats.StatsViewModel
+import com.sambal.attendancetracker.presentation.stats.TEST_TAG_STATS_UPDATE_BUTTON
+import com.sambal.attendancetracker.presentation.stats.TEST_TAG_UPDATE_ATTENDED_FIELD
+import com.sambal.attendancetracker.presentation.stats.TEST_TAG_UPDATE_SAVE_BUTTON
+import com.sambal.attendancetracker.presentation.stats.TEST_TAG_UPDATE_TOTAL_FIELD
+import com.sambal.attendancetracker.presentation.stats.UpdateAttendanceRoute
+import com.sambal.attendancetracker.presentation.stats.UpdateAttendanceViewModel
+import com.sambal.attendancetracker.presentation.stats.updateSubjectRowTag
 import com.sambal.attendancetracker.presentation.theme.AttendanceTrackerTheme
+import com.sambal.attendancetracker.presentation.timetable.AddEditClassRoute
+import com.sambal.attendancetracker.presentation.timetable.AddEditClassViewModel
+import com.sambal.attendancetracker.presentation.timetable.TEST_TAG_TIMETABLE_PAGER
 import com.sambal.attendancetracker.presentation.timetable.TimetableRoute
+import com.sambal.attendancetracker.presentation.timetable.TimetableScreen
+import com.sambal.attendancetracker.presentation.timetable.TimetableUiState
 import com.sambal.attendancetracker.presentation.timetable.TimetableViewModel
+import com.sambal.attendancetracker.presentation.timetable.timetableDayTabTag
 import com.sambal.attendancetracker.presentation.today.TEST_TAG_TODAY_BANNER_REMOVE_HOLIDAY
 import com.sambal.attendancetracker.presentation.today.TEST_TAG_TODAY_HOLIDAY_BANNER
 import com.sambal.attendancetracker.presentation.today.TEST_TAG_TODAY_HOLIDAY_BUTTON
@@ -804,6 +826,205 @@ class A7FeaturesInstrumentedTest {
         composeRule.onAllNodesWithText(expectedRatio)[1].assertIsDisplayed()
     }
 
+    @Test
+    fun statsUpdateFromPortal_validatesInline_updatesListAndStats_andWorksForZeroSubjects() {
+        val cnId: String
+        val osId: String
+        runBlocking {
+            val semester = semesterRepository.getOrCreateCurrentSemester()
+            val cn = subjectRepository.createSubject(semester.id, "CN", openingAttended = 40, openingTotal = 48).subject
+            val os = subjectRepository.createSubject(semester.id, "OS").subject
+            cnId = cn.id
+            osId = os.id
+            val slot =
+                slotRepository.createSlot(
+                    subjectId = cn.id,
+                    weekday = AppTime.MONDAY,
+                    timeRange = TimeRange(LocalTime.of(9, 0), LocalTime.of(9, 50)),
+                    weight = 2,
+                )
+            for (day in 0L until 5L) {
+                val answer = if (day == 4L) Answer.ABSENT else Answer.ATTENDED
+                val attended = if (answer == Answer.ATTENDED) 2 else 0
+                val id = UUID.randomUUID().toString()
+                checkInRepository.insertIdempotently(
+                    CheckIn(
+                        id = id,
+                        subjectId = cn.id,
+                        slotId = slot.id,
+                        localDate = LocalDate.of(2026, 12, 1).plusDays(day),
+                        timeRange = slot.timeRange,
+                        weight = 2,
+                        dueAt = Instant.parse("2026-12-06T04:20:00Z"),
+                        status = CheckInStatus.NOTIFIED,
+                        answer = answer,
+                        attendedPeriods = attended,
+                        answeredAt = Instant.parse("2026-12-06T04:25:00Z"),
+                        updatedAt = Instant.parse("2026-12-06T04:25:00Z"),
+                    ),
+                )
+            }
+            settingsRepository.updateSetupProgress(SetupState.ACTIVE, AppTime.MONDAY)
+            onboardingStore.markBasicsDone()
+        }
+
+        launchAppRoot()
+
+        waitForTab(context.getString(R.string.tab_stats)).performClick()
+        waitForTag(TEST_TAG_STATS_UPDATE_BUTTON).performClick()
+
+        waitForText("CN").assertIsDisplayed()
+        waitForText("48/58").assertIsDisplayed()
+        waitForText("OS").assertIsDisplayed()
+        waitForText("0/0").assertIsDisplayed()
+
+        composeRule.onNodeWithTag(updateSubjectRowTag(cnId)).performClick()
+        waitForTag(TEST_TAG_UPDATE_ATTENDED_FIELD).assertIsDisplayed()
+
+        // Validation 1: Attended > Total disables Save.
+        composeRule.onNodeWithTag(TEST_TAG_UPDATE_ATTENDED_FIELD).performTextReplacement("60")
+        waitForText(context.getString(R.string.update_attendance_error_attended_exceeds_total)).assertIsDisplayed()
+        composeRule.onNodeWithTag(TEST_TAG_UPDATE_SAVE_BUTTON).assertIsNotEnabled()
+
+        // Validation 2: Attended < tracked (8/10) disables Save.
+        composeRule.onNodeWithTag(TEST_TAG_UPDATE_ATTENDED_FIELD).performTextReplacement("6")
+        waitForText(context.getString(R.string.update_attendance_error_attended_below_tracked, 8)).assertIsDisplayed()
+        composeRule.onNodeWithTag(TEST_TAG_UPDATE_SAVE_BUTTON).assertIsNotEnabled()
+
+        // Validation 3: Numbers don't add up (10/10 with 8/10 tracked -> opening 2/0) disables Save.
+        composeRule.onNodeWithTag(TEST_TAG_UPDATE_ATTENDED_FIELD).performTextReplacement("10")
+        composeRule.onNodeWithTag(TEST_TAG_UPDATE_TOTAL_FIELD).performTextReplacement("10")
+        waitForText(context.getString(R.string.update_attendance_error_dont_add_up)).assertIsDisplayed()
+        composeRule.onNodeWithTag(TEST_TAG_UPDATE_SAVE_BUTTON).assertIsNotEnabled()
+
+        // Valid update: 50/60 saves, shows "Updated", keeps user on list with updated numbers.
+        composeRule.onNodeWithTag(TEST_TAG_UPDATE_ATTENDED_FIELD).performTextReplacement("50")
+        composeRule.onNodeWithTag(TEST_TAG_UPDATE_TOTAL_FIELD).performTextReplacement("60")
+        composeRule.onNodeWithTag(TEST_TAG_UPDATE_SAVE_BUTTON).assertIsEnabled().performClick()
+
+        waitForText(context.getString(R.string.update_attendance_saved)).assertIsDisplayed()
+        waitForText("50/60").assertIsDisplayed()
+
+        // 0/0 subject OS updates cleanly to 10/12.
+        composeRule.onNodeWithTag(updateSubjectRowTag(osId)).performClick()
+        waitForTag(TEST_TAG_UPDATE_ATTENDED_FIELD).performTextReplacement("10")
+        composeRule.onNodeWithTag(TEST_TAG_UPDATE_TOTAL_FIELD).performTextReplacement("12")
+        composeRule.onNodeWithTag(TEST_TAG_UPDATE_SAVE_BUTTON).assertIsEnabled().performClick()
+        waitForText("10/12").assertIsDisplayed()
+
+        // Navigate back to Stats and confirm updated cards & overall (60/72).
+        composeRule.onNodeWithContentDescription(context.getString(R.string.onboarding_back_cd)).performClick()
+        waitForText(context.getString(R.string.stats_periods_ratio, 60, 72)).assertIsDisplayed()
+        waitForText(context.getString(R.string.stats_periods_ratio, 50, 60)).assertIsDisplayed()
+        waitForText(context.getString(R.string.stats_periods_ratio, 10, 12)).assertIsDisplayed()
+    }
+
+    @Test
+    fun timetableHorizontalPager_swipesBetweenDays_syncsTabs_andAddsToSelectedDay() {
+        runBlocking {
+            val semester = semesterRepository.getOrCreateCurrentSemester()
+            val maths = subjectRepository.createSubject(semester.id, "Maths").subject
+            val physics = subjectRepository.createSubject(semester.id, "Physics").subject
+            val lab = subjectRepository.createSubject(semester.id, "Lab").subject
+            slotRepository.createSlot(
+                subjectId = maths.id,
+                weekday = AppTime.MONDAY,
+                timeRange = TimeRange(LocalTime.of(9, 0), LocalTime.of(9, 50)),
+                weight = 1,
+            )
+            val tuesday = AppTime.MONDAY + 1
+            slotRepository.createSlot(
+                subjectId = physics.id,
+                weekday = tuesday,
+                timeRange = TimeRange(LocalTime.of(10, 0), LocalTime.of(10, 50)),
+                weight = 1,
+            )
+            slotRepository.createSlot(
+                subjectId = lab.id,
+                weekday = AppTime.SUNDAY,
+                timeRange = TimeRange(LocalTime.of(14, 0), LocalTime.of(15, 40)),
+                weight = 2,
+            )
+            settingsRepository.updateSetupProgress(SetupState.ACTIVE, AppTime.MONDAY)
+            onboardingStore.markBasicsDone()
+        }
+
+        launchAppRoot()
+
+        waitForTab(context.getString(R.string.tab_timetable)).performClick()
+        // Initial weekday is Monday (mondayClock).
+        waitForText("Maths").assertIsDisplayed()
+        composeRule.onNodeWithTag(timetableDayTabTag(AppTime.MONDAY)).assertIsSelected()
+
+        // Swiping left reveals Tuesday and selects Tuesday tab.
+        val tuesday = AppTime.MONDAY + 1
+        composeRule.onNodeWithTag(TEST_TAG_TIMETABLE_PAGER).performTouchInput { swipeLeft() }
+        waitForText("Physics").assertIsDisplayed()
+        composeRule.onNodeWithTag(timetableDayTabTag(tuesday)).assertIsSelected()
+
+        // Tapping + FAB while on Tuesday opens Add class for Tuesday.
+        composeRule.onNodeWithContentDescription(context.getString(R.string.timetable_add_class_cd)).performClick()
+        waitForText(
+            context.getString(R.string.add_edit_day_label, context.getString(R.string.weekday_tue)),
+        ).assertIsDisplayed()
+        composeRule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+
+        // Tapping Sunday tab switches to Sunday; swiping past Sunday does not wrap to Monday.
+        waitForTag(timetableDayTabTag(AppTime.SUNDAY)).performScrollTo().performClick()
+        waitForText("Lab").assertIsDisplayed()
+        composeRule.onNodeWithTag(TEST_TAG_TIMETABLE_PAGER).performTouchInput { swipeLeft() }
+        waitForText("Lab").assertIsDisplayed()
+        composeRule.onNodeWithTag(timetableDayTabTag(AppTime.SUNDAY)).assertIsSelected()
+
+        // Full week hides pager and shows all days; toggling off restores Sunday pager.
+        composeRule.onNodeWithText(context.getString(R.string.timetable_full_week_toggle)).performClick()
+        composeRule.onNodeWithTag(TEST_TAG_TIMETABLE_PAGER).assertDoesNotExist()
+        waitForText("Maths").assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.timetable_full_week_toggle)).performClick()
+        waitForTag(TEST_TAG_TIMETABLE_PAGER).assertIsDisplayed()
+        waitForText("Lab").assertIsDisplayed()
+
+        // Swiping right from Monday does not wrap around to Sunday.
+        waitForTag(timetableDayTabTag(AppTime.MONDAY)).performScrollTo().performClick()
+        waitForText("Maths").assertIsDisplayed()
+        composeRule.onNodeWithTag(TEST_TAG_TIMETABLE_PAGER).performTouchInput { swipeRight() }
+        waitForText("Maths").assertIsDisplayed()
+        composeRule.onNodeWithTag(timetableDayTabTag(AppTime.MONDAY)).assertIsSelected()
+    }
+
+    @Test
+    fun timetablePager_preservesSelectedWeekdayAcrossStateRestoration() {
+        val restorationTester = StateRestorationTester(composeRule)
+        var selectedWeekday = AppTime.MONDAY + 2
+        restorationTester.setContent {
+            AttendanceTrackerTheme {
+                TimetableScreen(
+                    state =
+                        TimetableUiState(
+                            isLoaded = true,
+                            selectedWeekday = selectedWeekday,
+                            hasAnyClasses = true,
+                        ),
+                    onSelectWeekday = { selectedWeekday = it },
+                    onToggleFullWeek = {},
+                    onAddClass = {},
+                    onSlotTapped = {},
+                    onDismissActionSheet = {},
+                    onChangeTime = {},
+                    onChangeWeight = {},
+                    onRequestDelete = {},
+                    onDismissDeleteDialog = {},
+                    onConfirmDelete = {},
+                )
+            }
+        }
+
+        val wednesday = AppTime.MONDAY + 2
+        composeRule.onNodeWithTag(timetableDayTabTag(wednesday)).assertIsSelected()
+        restorationTester.emulateSavedInstanceStateRestore()
+        composeRule.onNodeWithTag(timetableDayTabTag(wednesday)).assertIsSelected()
+    }
+
     private suspend fun awaitCondition(
         timeoutMs: Long = 5_000L,
         condition: suspend () -> Boolean,
@@ -887,6 +1108,7 @@ class A7FeaturesInstrumentedTest {
             )
         val timetableViewModel =
             TimetableViewModel(
+                savedStateHandle = SavedStateHandle(),
                 clock = mondayClock,
                 semesterRepository = semesterRepository,
                 subjectRepository = subjectRepository,
@@ -904,6 +1126,17 @@ class A7FeaturesInstrumentedTest {
                         checkInRepository = checkInRepository,
                     ),
                 calculateWhatIf = CalculateWhatIf(),
+            )
+        val updateAttendanceViewModel =
+            UpdateAttendanceViewModel(
+                savedStateHandle = SavedStateHandle(),
+                observePortalSubjects =
+                    ObservePortalSubjects(
+                        semesterRepository = semesterRepository,
+                        subjectRepository = subjectRepository,
+                        checkInRepository = checkInRepository,
+                    ),
+                updateSubjectFromPortal = UpdateSubjectFromPortal(subjectRepository = subjectRepository),
             )
         val settingsViewModel = SettingsViewModel(settingsRepository)
         val holidaysViewModel = HolidaysViewModel(mondayClock, holidayRepository, markHoliday, removeHoliday)
@@ -973,7 +1206,9 @@ class A7FeaturesInstrumentedTest {
                     timetableTabContent = { add, edit ->
                         TimetableRoute(onAddClass = add, onEditClass = edit, viewModel = timetableViewModel)
                     },
-                    statsTabContent = { StatsRoute(viewModel = statsViewModel) },
+                    statsTabContent = { onOpenUpdate ->
+                        StatsRoute(onOpenUpdate = onOpenUpdate, viewModel = statsViewModel)
+                    },
                     settingsTabContent = { actions ->
                         SettingsRoute(
                             onOpenReliableReminders = actions.onOpenReliableReminders,
@@ -988,6 +1223,33 @@ class A7FeaturesInstrumentedTest {
                     },
                     pendingScreenContent = { onBack ->
                         PendingRoute(onNavigateBack = onBack, viewModel = pendingViewModel)
+                    },
+                    updateAttendanceContent = { onBack ->
+                        UpdateAttendanceRoute(onNavigateBack = onBack, viewModel = updateAttendanceViewModel)
+                    },
+                    addEditClassContent = { entry, onBack ->
+                        val weekday =
+                            entry.arguments?.getInt(AddEditClassViewModel.ARG_WEEKDAY) ?: AppTime.MONDAY
+                        val slotId = entry.arguments?.getString(AddEditClassViewModel.ARG_SLOT_ID)
+                        val focus = entry.arguments?.getString(AddEditClassViewModel.ARG_FOCUS)
+                        val handle =
+                            SavedStateHandle(
+                                buildMap {
+                                    put(AddEditClassViewModel.ARG_WEEKDAY, weekday)
+                                    if (slotId != null) put(AddEditClassViewModel.ARG_SLOT_ID, slotId)
+                                    if (focus != null) put(AddEditClassViewModel.ARG_FOCUS, focus)
+                                },
+                            )
+                        val vm =
+                            AddEditClassViewModel(
+                                savedStateHandle = handle,
+                                semesterRepository = semesterRepository,
+                                subjectRepository = subjectRepository,
+                                slotRepository = slotRepository,
+                                settingsRepository = settingsRepository,
+                                alarmScheduler = {},
+                            )
+                        AddEditClassRoute(onNavigateBack = onBack, viewModel = vm)
                     },
                     holidaysContent = { onBack ->
                         HolidaysRoute(onNavigateBack = onBack, viewModel = holidaysViewModel)

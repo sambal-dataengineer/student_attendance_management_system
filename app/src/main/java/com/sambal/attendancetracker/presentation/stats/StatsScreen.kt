@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -21,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -28,6 +30,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -47,7 +51,11 @@ private val ITEM_SPACING = 12.dp
 private val INNER_GAP = 8.dp
 private val EMPTY_PADDING = 24.dp
 private val EMPTY_GAP = 8.dp
+private val MIN_TOUCH_SIZE = 48.dp
+private val ACTION_END_PADDING = 4.dp
 private const val ZERO_INSET = 0
+
+const val TEST_TAG_STATS_UPDATE_BUTTON = "stats_update_button"
 
 fun subjectCardTag(subjectId: String): String = "stats_subject_card_$subjectId"
 
@@ -62,12 +70,14 @@ fun whatIfSkipChipTag(subjectId: String): String = "what_if_skip_$subjectId"
 @Composable
 fun StatsRoute(
     modifier: Modifier = Modifier,
+    onOpenUpdate: () -> Unit = {},
     viewModel: StatsViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
     StatsScreen(
         state = uiState,
+        onOpenUpdate = onOpenUpdate,
         onToggleSubject = viewModel::onToggleSubject,
         onSetWhatIfAction = viewModel::onSetWhatIfAction,
         onChangeWhatIfClasses = viewModel::onChangeWhatIfClasses,
@@ -85,6 +95,7 @@ fun StatsScreen(
     onChangeWhatIfClasses: (String, Int) -> Unit,
     onSetWhatIfWeight: (String, Int) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenUpdate: () -> Unit = {},
 ) {
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -92,6 +103,20 @@ fun StatsScreen(
         topBar = {
             TopAppBar(
                 title = { Text(text = stringResource(R.string.tab_stats)) },
+                actions = {
+                    val updateCd = stringResource(R.string.stats_action_update_cd)
+                    TextButton(
+                        onClick = onOpenUpdate,
+                        modifier =
+                            Modifier
+                                .padding(end = ACTION_END_PADDING)
+                                .heightIn(min = MIN_TOUCH_SIZE)
+                                .semantics { contentDescription = updateCd }
+                                .testTag(TEST_TAG_STATS_UPDATE_BUTTON),
+                    ) {
+                        Text(text = stringResource(R.string.stats_action_update))
+                    }
+                },
             )
         },
     ) { innerPadding ->

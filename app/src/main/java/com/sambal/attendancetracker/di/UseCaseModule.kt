@@ -13,8 +13,10 @@ import com.sambal.attendancetracker.domain.usecase.EnsureCheckIns
 import com.sambal.attendancetracker.domain.usecase.NextClassEnd
 import com.sambal.attendancetracker.domain.usecase.ObserveCheckInHistory
 import com.sambal.attendancetracker.domain.usecase.ObservePendingCheckIns
+import com.sambal.attendancetracker.domain.usecase.ObservePortalSubjects
 import com.sambal.attendancetracker.domain.usecase.ObserveStats
 import com.sambal.attendancetracker.domain.usecase.UndoLastAnswer
+import com.sambal.attendancetracker.domain.usecase.UpdateSubjectFromPortal
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -122,4 +124,20 @@ object UseCaseModule {
 
     @Provides
     fun provideCalculateWhatIf(): CalculateWhatIf = CalculateWhatIf()
+
+    @Provides
+    fun provideObservePortalSubjects(
+        semesterRepository: SemesterRepository,
+        subjectRepository: SubjectRepository,
+        checkInRepository: CheckInRepository,
+    ): ObservePortalSubjects =
+        ObservePortalSubjects(
+            semesterRepository = semesterRepository,
+            subjectRepository = subjectRepository,
+            checkInRepository = checkInRepository,
+        )
+
+    @Provides
+    fun provideUpdateSubjectFromPortal(subjectRepository: SubjectRepository): UpdateSubjectFromPortal =
+        UpdateSubjectFromPortal(subjectRepository = subjectRepository)
 }

@@ -1,5 +1,6 @@
 package com.sambal.attendancetracker.presentation.timetable
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.sambal.attendancetracker.domain.repository.SemesterRepository
@@ -24,6 +25,9 @@ import kotlinx.coroutines.launch
 import java.time.Clock
 import javax.inject.Inject
 
+private const val KEY_SELECTED_WEEKDAY = "timetable_selected_weekday"
+private const val KEY_IS_FULL_WEEK = "timetable_is_full_week"
+
 data class TimetableUiState(
     val isLoaded: Boolean = false,
     val selectedWeekday: Int = AppTime.MONDAY,
@@ -46,17 +50,23 @@ private data class TimetableControlsState(
 class TimetableViewModel
     @Inject
     constructor(
+        private val savedStateHandle: SavedStateHandle,
         clock: Clock,
         semesterRepository: SemesterRepository,
         private val subjectRepository: SubjectRepository,
         private val slotRepository: SlotRepository,
         private val alarmScheduler: AlarmScheduler,
     ) : ViewModel() {
+        private val initialWeekday =
+            (savedStateHandle.get<Int>(KEY_SELECTED_WEEKDAY) ?: clock.currentAppWeekday())
+                .coerceIn(AppTime.MONDAY, AppTime.SUNDAY)
+        private val initialFullWeek = savedStateHandle.get<Boolean>(KEY_IS_FULL_WEEK) ?: false
+
         private val controls =
             MutableStateFlow(
                 TimetableControlsState(
-                    selectedWeekday = clock.currentAppWeekday(),
-                    isFullWeek = false,
+                    selectedWeekday = initialWeekday,
+                    isFullWeek = initialFullWeek,
                     selectedSlotForActions = null,
                     slotPendingDelete = null,
                 ),
@@ -93,15 +103,21 @@ class TimetableViewModel
             }.stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
-                initialValue = TimetableUiState(selectedWeekday = controls.value.selectedWeekday),
+                initialValue =
+                    TimetableUiState(
+                        selectedWeekday = controls.value.selectedWeekday,
+                        isFullWeek = controls.value.isFullWeek,
+                    ),
             )
 
         fun onSelectWeekday(weekday: Int) {
             if (weekday !in AppTime.MONDAY..AppTime.SUNDAY) return
+            savedStateHandle[KEY_SELECTED_WEEKDAY] = weekday
             controls.update { it.copy(selectedWeekday = weekday) }
         }
 
         fun onToggleFullWeek(fullWeek: Boolean) {
+            savedStateHandle[KEY_IS_FULL_WEEK] = fullWeek
             controls.update { it.copy(isFullWeek = fullWeek) }
         }
 

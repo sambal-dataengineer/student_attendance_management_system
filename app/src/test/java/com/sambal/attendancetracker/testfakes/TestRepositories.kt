@@ -28,6 +28,8 @@ import com.sambal.attendancetracker.domain.repository.SubjectRepository
 import com.sambal.attendancetracker.domain.schedule.TimeRange
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import java.time.Clock
 import java.time.Instant
@@ -241,7 +243,19 @@ internal class FakeSubjectRepository : SubjectRepository {
         subjectId: String,
         attendedPeriods: Int,
         totalPeriods: Int,
-    ): OpeningBalance = error("Not used")
+    ): OpeningBalance {
+        val balance =
+            OpeningBalance(
+                subjectId = subjectId,
+                attendedPeriods = attendedPeriods,
+                totalPeriods = totalPeriods,
+            )
+        flow.value =
+            flow.value.map { item ->
+                if (item.subject.id == subjectId) item.copy(openingBalance = balance) else item
+            }
+        return balance
+    }
 
     override suspend fun archiveSubject(subjectId: String) = Unit
 }
@@ -373,14 +387,14 @@ internal class FakeCheckInRepository(
         }
 
     override fun observeSubjectCounts(semesterId: String): Flow<Map<String, AttendanceCount>> =
-        checkInsFlow.map { list ->
+        combine(
+            checkInsFlow,
+            subjectRepository?.flow ?: flowOf(emptyList()),
+        ) { list, allSubjects ->
             val subjects =
-                subjectRepository
-                    ?.flow
-                    ?.value
-                    ?.filter {
-                        it.subject.semesterId == semesterId && it.subject.archivedAt == null
-                    }.orEmpty()
+                allSubjects.filter {
+                    it.subject.semesterId == semesterId && it.subject.archivedAt == null
+                }
             val bySubject = list.groupBy { it.subjectId }
             val result = mutableMapOf<String, AttendanceCount>()
             for (item in subjects) {
@@ -413,6 +427,29 @@ internal class FakeCheckInRepository(
 
     override fun observeSubjectCount(subjectId: String): Flow<AttendanceCount?> =
         observeSubjectCounts("sem-1").map { it[subjectId] }
+
+    override fun observeTrackedSubjectCounts(semesterId: String): Flow<Map<String, AttendanceCount>> =
+        combine(
+            checkInsFlow,
+            subjectRepository?.flow ?: flowOf(emptyList()),
+        ) { list, allSubjects ->
+            val subjects =
+                allSubjects.filter {
+                    it.subject.semesterId == semesterId && it.subject.archivedAt == null
+                }
+            val bySubject = list.groupBy { it.subjectId }
+            subjects.associate { item ->
+                var attended = 0
+                var total = 0
+                for (c in bySubject[item.subject.id].orEmpty()) {
+                    if (c.answer in COUNTED_ANSWERS) {
+                        attended += c.attendedPeriods
+                        total += c.weight
+                    }
+                }
+                item.subject.id to AttendanceCount(attended = attended, total = total)
+            }
+        }
 
     override fun observeAnswered(): Flow<List<CheckIn>> =
         checkInsFlow.map { list ->

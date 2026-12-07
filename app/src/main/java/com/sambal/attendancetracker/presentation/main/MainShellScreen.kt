@@ -80,6 +80,7 @@ fun MainShellScreen(
     onEditClass: (weekday: Int, slotId: String, focus: String) -> Unit = { _, _, _ -> },
     onOpenPending: () -> Unit = {},
     onOpenHistory: () -> Unit = {},
+    onOpenUpdateStats: () -> Unit = {},
     onOpenReliableReminders: () -> Unit = {},
     onOpenNotificationPermission: () -> Unit = {},
     onOpenSemester: () -> Unit = {},
@@ -104,7 +105,9 @@ fun MainShellScreen(
             onEditClass = edit,
         )
     },
-    statsTabContent: @Composable () -> Unit = { StatsRoute() },
+    statsTabContent: @Composable (onOpenUpdate: () -> Unit) -> Unit = { openUpdate ->
+        StatsRoute(onOpenUpdate = openUpdate)
+    },
     settingsTabContent: @Composable () -> Unit = {
         SettingsRoute(
             onOpenReliableReminders = onOpenReliableReminders,
@@ -180,7 +183,7 @@ fun MainShellScreen(
                 timetableTabContent(onAddClass, onEditClass)
             }
             composable(AppRoutes.TAB_STATS) {
-                statsTabContent()
+                statsTabContent(onOpenUpdateStats)
             }
             composable(AppRoutes.TAB_SETTINGS) {
                 settingsTabContent()
@@ -220,7 +223,7 @@ private fun MainShellScreenPreview() {
                         onConfirmDelete = {},
                     )
                 },
-                statsTabContent = {
+                statsTabContent = { _ ->
                     StatsScreen(
                         state = StatsUiState(isLoaded = true),
                         onToggleSubject = {},
