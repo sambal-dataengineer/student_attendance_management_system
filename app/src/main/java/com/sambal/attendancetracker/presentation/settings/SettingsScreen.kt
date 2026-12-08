@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -25,6 +26,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -62,6 +64,9 @@ const val TEST_TAG_SETTINGS_SEMESTER = "settings_semester"
 const val TEST_TAG_SETTINGS_HOLIDAYS = "settings_holidays"
 const val TEST_TAG_SETTINGS_EXPORT_DATA = "settings_export_data"
 const val TEST_TAG_SETTINGS_DELETE_DATA = "settings_delete_data"
+const val TEST_TAG_SETTINGS_LOAD_DEMO_DATA = "settings_load_demo_data"
+const val TEST_TAG_SETTINGS_LOAD_DEMO_CONFIRM = "settings_load_demo_confirm"
+const val TEST_TAG_SETTINGS_LOAD_DEMO_CANCEL = "settings_load_demo_cancel"
 
 @Composable
 fun SettingsRoute(
@@ -97,6 +102,13 @@ fun SettingsRoute(
                         duration = SnackbarDuration.Short,
                     )
                 }
+                is SettingsEvent.DemoLoaded -> {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar(
+                        message = event.message,
+                        duration = SnackbarDuration.Short,
+                    )
+                }
             }
         }
     }
@@ -117,6 +129,9 @@ fun SettingsRoute(
         onOpenHolidays = onOpenHolidays,
         onOpenExportData = onOpenExportData,
         onOpenDeleteData = onOpenDeleteData,
+        onDemoActionClick = viewModel::onDemoActionClick,
+        onDismissDemoConfirm = viewModel::onDismissDemoConfirm,
+        onConfirmLoadDemoData = viewModel::onConfirmLoadDemoData,
         modifier = modifier,
     )
 }
@@ -140,6 +155,9 @@ fun SettingsScreen(
     onOpenHolidays: () -> Unit = {},
     onOpenExportData: () -> Unit = {},
     onOpenDeleteData: () -> Unit = {},
+    onDemoActionClick: () -> Unit = {},
+    onDismissDemoConfirm: () -> Unit = {},
+    onConfirmLoadDemoData: () -> Unit = {},
 ) {
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -291,6 +309,17 @@ fun SettingsScreen(
                 onClick = onOpenDeleteData,
             )
 
+            val demoText = state.demoActionText
+            if (demoText != null) {
+                Spacer(modifier = Modifier.height(ITEM_GAP))
+                SettingsNavigationCard(
+                    title = demoText.title,
+                    subtitle = demoText.subtitle,
+                    testTag = TEST_TAG_SETTINGS_LOAD_DEMO_DATA,
+                    onClick = onDemoActionClick,
+                )
+            }
+
             Spacer(modifier = Modifier.height(SECTION_GAP))
 
             Text(
@@ -299,6 +328,33 @@ fun SettingsScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
+
+    val dialogDemoText = state.demoActionText
+    if (state.isDemoConfirmVisible && dialogDemoText != null) {
+        AlertDialog(
+            onDismissRequest = onDismissDemoConfirm,
+            title = { Text(text = dialogDemoText.dialogTitle) },
+            text = { Text(text = dialogDemoText.dialogBody) },
+            confirmButton = {
+                TextButton(
+                    onClick = onConfirmLoadDemoData,
+                    enabled = !state.isLoadingDemoData,
+                    modifier = Modifier.testTag(TEST_TAG_SETTINGS_LOAD_DEMO_CONFIRM),
+                ) {
+                    Text(text = dialogDemoText.confirmLabel)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = onDismissDemoConfirm,
+                    enabled = !state.isLoadingDemoData,
+                    modifier = Modifier.testTag(TEST_TAG_SETTINGS_LOAD_DEMO_CANCEL),
+                ) {
+                    Text(text = dialogDemoText.cancelLabel)
+                }
+            },
+        )
     }
 }
 

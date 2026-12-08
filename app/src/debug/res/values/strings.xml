@@ -1,0 +1,9 @@
+<resources>
+    <string name="settings_load_demo_data_title">Load demo data</string>
+    <string name="settings_load_demo_data_subtitle">Debug only: load realistic semester timetable and portal attendance</string>
+    <string name="settings_load_demo_dialog_title">Load demo data?</string>
+    <string name="settings_load_demo_dialog_body">This REPLACES all current subjects, timetable classes, check-ins, events, holidays, semesters, and settings on this device with the demo semester.</string>
+    <string name="settings_load_demo_confirm">Load demo data</string>
+    <string name="settings_load_demo_cancel">Cancel</string>
+    <string name="settings_load_demo_completed">Loaded demo data (159/201 · 79.10%).</string>
+</resources>

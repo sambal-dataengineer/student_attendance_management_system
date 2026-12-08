@@ -36,6 +36,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.lifecycle.SavedStateHandle
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.sambal.attendancetracker.background.BackgroundEntryPoint
@@ -1191,19 +1192,19 @@ class A7FeaturesInstrumentedTest {
         waitForText("9:00 AM \u2013 9:50 AM").assertIsDisplayed()
         waitForText("Chemistry").assertIsDisplayed()
         composeRule.onNodeWithTag(answerButtonTag("cal-dec4-maths", Answer.ATTENDED)).assertDoesNotExist()
-        composeRule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        dismissCalendarDaySheet()
 
         // Tapping holiday Dec 1 shows Holiday and no class rows.
         composeRule.onNodeWithTag(calendarDayCellTag(LocalDate.of(2026, 12, 1))).performClick()
         waitForTag(TEST_TAG_CALENDAR_DAY_SHEET).assertIsDisplayed()
         waitForText(context.getString(R.string.calendar_sheet_holiday)).assertIsDisplayed()
-        composeRule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        dismissCalendarDaySheet()
 
         // Tapping Sunday Dec 6 shows No classes.
         composeRule.onNodeWithTag(calendarDayCellTag(LocalDate.of(2026, 12, 6))).performClick()
         waitForTag(TEST_TAG_CALENDAR_DAY_SHEET).assertIsDisplayed()
         waitForText(context.getString(R.string.calendar_sheet_no_classes)).assertIsDisplayed()
-        composeRule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        dismissCalendarDaySheet()
 
         // Month arrows stop at semester start (Nov 2026) and currentMonth + 1 (Jan 2027).
         composeRule.onNodeWithTag(TEST_TAG_CALENDAR_NEXT_MONTH).performClick()
@@ -1218,6 +1219,13 @@ class A7FeaturesInstrumentedTest {
         // Back button returns to Today.
         composeRule.onNodeWithContentDescription(context.getString(R.string.onboarding_back_cd)).performClick()
         waitForTag(TEST_TAG_TODAY_CALENDAR_BUTTON).assertIsDisplayed()
+    }
+
+    private fun dismissCalendarDaySheet() {
+        Espresso.pressBack()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag(TEST_TAG_CALENDAR_DAY_SHEET).fetchSemanticsNodes().isEmpty()
+        }
     }
 
     private suspend fun awaitCondition(

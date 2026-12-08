@@ -29,10 +29,17 @@ data class SettingsUiState(
     val savedTargetPercent: Int = AppSettings.DEFAULT_TARGET_PERCENT,
     val targetPercent: Int = AppSettings.DEFAULT_TARGET_PERCENT,
     val targetError: TargetValidationResult? = null,
+    val demoActionText: DemoActionUiText? = null,
+    val isDemoConfirmVisible: Boolean = false,
+    val isLoadingDemoData: Boolean = false,
 )
 
 sealed interface SettingsEvent {
     data object Saved : SettingsEvent
+
+    data class DemoLoaded(
+        val message: String,
+    ) : SettingsEvent
 }
 
 @HiltViewModel
@@ -40,8 +47,17 @@ class SettingsViewModel
     @Inject
     constructor(
         private val settingsRepository: SettingsRepository,
+        private val demoAction: SettingsDemoAction,
     ) : ViewModel() {
-        private val _uiState = MutableStateFlow(SettingsUiState())
+        constructor(settingsRepository: SettingsRepository) : this(
+            settingsRepository = settingsRepository,
+            demoAction = NoOpSettingsDemoAction,
+        )
+
+        private val _uiState =
+            MutableStateFlow(
+                SettingsUiState(demoActionText = demoAction.uiText),
+            )
         val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
 
         private val _events = MutableSharedFlow<SettingsEvent>()
@@ -197,6 +213,36 @@ class SettingsViewModel
                     targetPercent = settings.targetPercent,
                     targetError = null,
                 )
+            }
+        }
+
+        fun onDemoActionClick() {
+            if (_uiState.value.demoActionText == null || _uiState.value.isLoadingDemoData) return
+            _uiState.update { it.copy(isDemoConfirmVisible = true) }
+        }
+
+        fun onDismissDemoConfirm() {
+            if (_uiState.value.isLoadingDemoData) return
+            _uiState.update { it.copy(isDemoConfirmVisible = false) }
+        }
+
+        fun onConfirmLoadDemoData() {
+            val demoText = _uiState.value.demoActionText ?: return
+            if (_uiState.value.isLoadingDemoData) return
+
+            viewModelScope.launch {
+                _uiState.update {
+                    it.copy(
+                        isDemoConfirmVisible = false,
+                        isLoadingDemoData = true,
+                    )
+                }
+                try {
+                    demoAction.loadDemoData()
+                    _events.emit(SettingsEvent.DemoLoaded(demoText.completedMessage))
+                } finally {
+                    _uiState.update { it.copy(isLoadingDemoData = false) }
+                }
             }
         }
     }

@@ -144,6 +144,57 @@ class SettingsViewModelTest {
             assertEquals(85, settingsRepository.current.targetPercent)
         }
 
+    @Test
+    fun demoAction_noOpHidesUiAndDebugActionPromptsAndLoads() =
+        runTest(testDispatcher) {
+            val noOpVm = SettingsViewModel(settingsRepository)
+            advanceUntilIdle()
+            assertNull(noOpVm.uiState.value.demoActionText)
+            noOpVm.onDemoActionClick()
+            assertFalse(noOpVm.uiState.value.isDemoConfirmVisible)
+
+            var loadCount = 0
+            val fakeAction =
+                object : SettingsDemoAction {
+                    override val uiText =
+                        DemoActionUiText(
+                            title = "Load demo data",
+                            subtitle = "Debug only",
+                            dialogTitle = "Load demo data?",
+                            dialogBody = "Replaces all current data.",
+                            confirmLabel = "Load",
+                            cancelLabel = "Cancel",
+                            completedMessage = "Loaded demo data",
+                        )
+
+                    override suspend fun loadDemoData() {
+                        loadCount++
+                    }
+                }
+            val debugVm = SettingsViewModel(settingsRepository, fakeAction)
+            advanceUntilIdle()
+            assertEquals(
+                "Load demo data",
+                debugVm.uiState.value.demoActionText
+                    ?.title,
+            )
+
+            debugVm.onDemoActionClick()
+            assertTrue(debugVm.uiState.value.isDemoConfirmVisible)
+            debugVm.onDismissDemoConfirm()
+            assertFalse(debugVm.uiState.value.isDemoConfirmVisible)
+            assertEquals(0, loadCount)
+
+            debugVm.events.test {
+                debugVm.onDemoActionClick()
+                debugVm.onConfirmLoadDemoData()
+                assertEquals(SettingsEvent.DemoLoaded("Loaded demo data"), awaitItem())
+            }
+            assertEquals(1, loadCount)
+            assertFalse(debugVm.uiState.value.isDemoConfirmVisible)
+            assertFalse(debugVm.uiState.value.isLoadingDemoData)
+        }
+
     private class FakeSettingsRepository : SettingsRepository {
         private val flow = MutableStateFlow(AppSettings())
         var updateCallCount: Int = 0
