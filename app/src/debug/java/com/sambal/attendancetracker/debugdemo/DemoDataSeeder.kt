@@ -198,15 +198,17 @@ class DemoDataSeeder
                                 version = 1,
                             ),
                         )
-                        checkInRepository.answerCheckIn(
-                            checkInId = checkInId,
-                            answer = occurrence.answer,
-                            source = EventSource.USER,
-                            answeredAt = dueAt.plusSeconds(ANSWER_DELAY_SECONDS),
-                        )
+                        if (occurrence.answer != null) {
+                            checkInRepository.answerCheckIn(
+                                checkInId = checkInId,
+                                answer = occurrence.answer,
+                                source = EventSource.USER,
+                                answeredAt = dueAt.plusSeconds(ANSWER_DELAY_SECONDS),
+                            )
+                        }
                     }
 
-                    // When loaded in-app on a real device date after 2026-11-12, mark 2026-11-13..yesterday
+                    // When loaded in-app on a real device date after 2026-12-08, mark 2026-12-09..yesterday
                     // as holidays so no unanswered classes flood Pending.
                     if (markPostEndHolidays) {
                         val realToday = realClock.currentAppDate()

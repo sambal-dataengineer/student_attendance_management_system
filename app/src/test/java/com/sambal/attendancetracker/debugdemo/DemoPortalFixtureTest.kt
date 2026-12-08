@@ -9,6 +9,7 @@ import com.sambal.attendancetracker.domain.model.AttendanceCount
 import com.sambal.attendancetracker.domain.model.TargetStatus
 import com.sambal.attendancetracker.domain.schedule.AppTime
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -98,21 +99,35 @@ class DemoPortalFixtureTest {
     }
 
     @Test
-    fun fixture_meetsStructuralTimetableHolidayPartialAndCalendarDayRequirements() {
+    fun fixture_meetsRealPortalConstraintsHolidaysUnansweredAndCalendarStates() {
         // Only Mon-Thu have slots; Fri-Sun have 0 slots.
         assertTrue(dataset.slots.all { it.weekday in AppTime.MONDAY..3 })
-        assertTrue(
-            dataset.holidays.containsAll(
-                setOf(DemoPortalFixture.HOLIDAY_OCT_2, DemoPortalFixture.HOLIDAY_OCT_23),
-            ),
-        )
 
-        // At least 2 weight-2 PARTIAL answers.
+        // No opening balance is negative and attended never exceeds total.
+        dataset.openingBalances.forEach { (name, opening) ->
+            assertTrue("Negative opening attended for $name: $opening", opening.attended >= 0)
+            assertTrue("Negative opening total for $name: $opening", opening.total >= 0)
+            assertTrue("Opening attended > total for $name: $opening", opening.attended <= opening.total)
+        }
+
+        // Derived holidays include 2026-09-14 and omit the old fake holidays.
+        assertTrue(DemoPortalFixture.HOLIDAY_SEP_14 in dataset.holidays)
+        assertFalse(LocalDate.of(2026, 10, 2) in dataset.holidays)
+        assertFalse(LocalDate.of(2026, 10, 23) in dataset.holidays)
+
+        // 2026-12-08 OS lab slot (NS on portal) is unanswered.
+        val dec8OsLab =
+            dataset.occurrences.single {
+                it.date == DemoPortalFixture.DAY_DEC_08_UNANSWERED && it.slot.key == "tue-os"
+            }
+        assertNull(dec8OsLab.answer)
+
+        // At least 2 weight-2 PARTIAL answers (Sep 29 CN and Nov 30 ML-2).
         val partialWeightTwoCount =
             dataset.occurrences.count { it.answer == Answer.PARTIAL && it.slot.weight == 2 }
         assertTrue("Expected >= 2 PARTIAL weight-2 answers, got $partialWeightTwoCount", partialWeightTwoCount >= 2)
 
-        // All occurrences fall within 2026-09-01..2026-11-12 and never on a holiday.
+        // All occurrences fall within 2026-09-01..2026-12-08 and never on a holiday.
         assertTrue(
             dataset.occurrences.all {
                 !it.date.isBefore(DemoPortalFixture.SEMESTER_START_DATE) &&
@@ -124,35 +139,31 @@ class DemoPortalFixtureTest {
         val today = DemoPortalFixture.DATA_END_DATE
         val byDate = dataset.occurrences.groupBy { it.date }
 
-        fun statusFor(date: LocalDate): DayStatus {
-            val classes =
-                byDate[date].orEmpty().map {
-                    CalendarClassRecord(
-                        subjectName = it.slot.subjectName,
-                        timeRange = it.slot.timeRange,
-                        weight = it.slot.weight,
-                        answer = it.answer,
-                    )
-                }
-            return evaluateCalendarDay(
+        fun evalFor(date: LocalDate) =
+            evaluateCalendarDay(
                 date = date,
                 today = today,
                 isHoliday = date in dataset.holidays,
-                classes = classes,
-            ).status
-        }
+                classes =
+                    byDate[date].orEmpty().map {
+                        CalendarClassRecord(
+                            subjectName = it.slot.subjectName,
+                            timeRange = it.slot.timeRange,
+                            weight = it.slot.weight,
+                            answer = it.answer,
+                        )
+                    },
+            )
 
-        assertEquals(DayStatus.HOLIDAY, statusFor(DemoPortalFixture.HOLIDAY_OCT_2))
-        assertEquals(DayStatus.HOLIDAY, statusFor(DemoPortalFixture.HOLIDAY_OCT_23))
-        assertEquals(DayStatus.GREEN, statusFor(DemoPortalFixture.DAY_SEP_07_GREEN))
-        assertEquals(DayStatus.GREEN, statusFor(DemoPortalFixture.DAY_NOV_02_GREEN))
-        assertEquals(DayStatus.RED, statusFor(DemoPortalFixture.DAY_OCT_08_RED))
-        assertEquals(DayStatus.RED, statusFor(DemoPortalFixture.DAY_NOV_05_RED))
-        assertEquals(DayStatus.BLUE, statusFor(DemoPortalFixture.DAY_SEP_08_BLUE_PARTIAL))
-        assertEquals(DayStatus.BLUE, statusFor(DemoPortalFixture.DAY_SEP_09_BLUE_PARTIAL))
-        assertEquals(DayStatus.BLUE, statusFor(DemoPortalFixture.DAY_SEP_14_BLUE_MIXED))
-        assertEquals(DayStatus.BLUE, statusFor(DemoPortalFixture.DAY_NOV_03_BLUE_MIXED))
-        assertEquals(DayStatus.BLUE, statusFor(DemoPortalFixture.DAY_NOV_12_BLUE_TODAY))
+        assertEquals(DayStatus.HOLIDAY, evalFor(DemoPortalFixture.HOLIDAY_SEP_14).status)
+        assertEquals(DayStatus.GREEN, evalFor(DemoPortalFixture.DAY_SEP_08_GREEN).status)
+        assertEquals(DayStatus.BLUE, evalFor(DemoPortalFixture.DAY_SEP_29_BLUE_CN_PARTIAL).status)
+        assertEquals(DayStatus.RED, evalFor(DemoPortalFixture.DAY_OCT_01_RED).status)
+        assertEquals(DayStatus.BLUE, evalFor(DemoPortalFixture.DAY_NOV_30_BLUE_ML2_PARTIAL).status)
+
+        val dec8Eval = evalFor(DemoPortalFixture.DAY_DEC_08_UNANSWERED)
+        assertEquals(DayStatus.GREY, dec8Eval.status)
+        assertTrue(dec8Eval.hasUnanswered)
     }
 
     private fun formatTwoDecimals(value: Double): String =

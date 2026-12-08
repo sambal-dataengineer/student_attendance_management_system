@@ -30,14 +30,18 @@ data class DemoSlotSpec(
 data class DemoOccurrence(
     val date: LocalDate,
     val slot: DemoSlotSpec,
-    val answer: Answer,
+    val answer: Answer?,
 )
 
 data class DemoSubjectSummary(
     val subjectName: String,
+    val portalRowsRead: Int,
+    val matchedRows: Int,
+    val openingRows: Int,
     val scheduledOccurrences: Int,
     val scheduledPeriods: Int,
     val answeredOccurrences: Int,
+    val unansweredOccurrences: Int,
     val attendedPeriods: Int,
     val absentPeriods: Int,
     val cancelledOccurrences: Int,
@@ -62,13 +66,29 @@ data class DemoFixtureDataset(
     val overallPortalCount: AttendanceCount,
 )
 
+private data class GridPeriod(
+    val index: Int,
+    val range: TimeRange,
+)
+
+private data class MatchPassResult(
+    val occurrences: List<DemoOccurrence>,
+    val matchedRecordsBySubject: Map<String, Set<PortalRecord>>,
+)
+
 /**
- * Single deterministic demo dataset calibrated to the college portal totals (159/201 = 79.10%).
+ * Deterministic demo dataset built from real college portal records (`2026-09-01`..`2026-12-08`)
+ * and calibrated to the portal totals (`159/201 = 79.10%`).
  *
- * Notice on CN (49/59) and Sports (0/21): every scheduled CN and Sports slot in this timetable has
- * weight 2, so tracked check-in totals are always even numbers (e.g. 58 or 20). To reach the exact
- * odd portal denominators (59 and 21), `openingFromPortal` contributes the exact opening-balance
- * adjustments (CN 1/1 on top of 48/58, Sports 0/1 on top of 0/20, ML-2 4/4 on top of 41/42).
+ * Notice on CN (`49/59`): strict slot matching across all 30 matching weight-2 CN slots would give
+ * `49/60` tracked periods (an invalid `0/-1` opening balance) because the portal counted multi-period
+ * entries as single rows. Leaving the `2026-12-02` `wed-cn` absent slot (`09:05-10:45 A`) Cancelled
+ * and counting its row in the opening yields `49/58` tracked + `0/1` opening = `49/59`, while
+ * `2026-12-02` stays RED because `wed-os` is also Absent.
+ *
+ * Notice on Sports (`0/21`): only 8 non-holiday Thursdays fall in `2026-09-01`..`2026-12-08` after
+ * deriving the 6 Thursday holidays with zero portal rows, so marking all 8 Absent yields `0/16`
+ * tracked + `0/5` opening = `0/21`.
  */
 @Suppress("MagicNumber")
 object DemoPortalFixture {
@@ -85,26 +105,38 @@ object DemoPortalFixture {
     const val SUBJECT_SPORTS = "PTU101A Sports"
 
     val SEMESTER_START_DATE: LocalDate = LocalDate.of(2026, 9, 1)
-    val DATA_END_DATE: LocalDate = LocalDate.of(2026, 11, 12)
+    val DATA_END_DATE: LocalDate = LocalDate.of(2026, 12, 8)
     val FIXTURE_TEST_NOW: Instant =
-        ZonedDateTime.of(2026, 11, 12, 18, 0, 0, 0, AppTime.ZONE_ID).toInstant()
+        ZonedDateTime.of(2026, 12, 8, 18, 0, 0, 0, AppTime.ZONE_ID).toInstant()
     val SLOT_CREATED_AT: Instant =
         ZonedDateTime.of(2026, 9, 1, 0, 0, 0, 0, AppTime.ZONE_ID).toInstant()
 
-    val HOLIDAY_OCT_2: LocalDate = LocalDate.of(2026, 10, 2)
-    val HOLIDAY_OCT_23: LocalDate = LocalDate.of(2026, 10, 23)
-    val HOLIDAYS: Set<LocalDate> = setOf(HOLIDAY_OCT_2, HOLIDAY_OCT_23)
+    val DAY_SEP_08_GREEN: LocalDate = LocalDate.of(2026, 9, 8)
+    val HOLIDAY_SEP_14: LocalDate = LocalDate.of(2026, 9, 14)
+    val DAY_SEP_29_BLUE_CN_PARTIAL: LocalDate = LocalDate.of(2026, 9, 29)
+    val DAY_OCT_01_RED: LocalDate = LocalDate.of(2026, 10, 1)
+    val DAY_NOV_30_BLUE_ML2_PARTIAL: LocalDate = LocalDate.of(2026, 11, 30)
+    val DAY_DEC_02_CN_EXCLUDED: LocalDate = LocalDate.of(2026, 12, 2)
+    val DAY_DEC_08_UNANSWERED: LocalDate = LocalDate.of(2026, 12, 8)
 
-    val DAY_SEP_07_GREEN: LocalDate = LocalDate.of(2026, 9, 7)
-    val DAY_SEP_08_BLUE_PARTIAL: LocalDate = LocalDate.of(2026, 9, 8)
-    val DAY_SEP_09_BLUE_PARTIAL: LocalDate = LocalDate.of(2026, 9, 9)
-    val DAY_SEP_14_BLUE_MIXED: LocalDate = LocalDate.of(2026, 9, 14)
-    val DAY_SEP_16_CN_PARTIAL: LocalDate = LocalDate.of(2026, 9, 16)
-    val DAY_OCT_08_RED: LocalDate = LocalDate.of(2026, 10, 8)
-    val DAY_NOV_02_GREEN: LocalDate = LocalDate.of(2026, 11, 2)
-    val DAY_NOV_03_BLUE_MIXED: LocalDate = LocalDate.of(2026, 11, 3)
-    val DAY_NOV_05_RED: LocalDate = LocalDate.of(2026, 11, 5)
-    val DAY_NOV_12_BLUE_TODAY: LocalDate = LocalDate.of(2026, 11, 12)
+    private const val WEEKDAY_TUESDAY = 1
+    private const val WEEKDAY_WEDNESDAY = 2
+    private const val WEEKDAY_THURSDAY = 3
+    private const val SPORTS_MAX_ABSENT_OCCURRENCES = 10
+
+    // Tea break (10:45-11:15) and lunch (13:45-14:30) are intentionally omitted from the period grid.
+    private val periodGrid: List<GridPeriod> =
+        listOf(
+            GridPeriod(1, range(8, 15, 9, 5)),
+            GridPeriod(2, range(9, 5, 9, 55)),
+            GridPeriod(3, range(9, 55, 10, 45)),
+            GridPeriod(4, range(11, 15, 12, 5)),
+            GridPeriod(5, range(12, 5, 12, 55)),
+            GridPeriod(6, range(12, 55, 13, 45)),
+            GridPeriod(7, range(14, 30, 15, 20)),
+            GridPeriod(8, range(15, 20, 16, 10)),
+            GridPeriod(9, range(16, 10, 17, 0)),
+        )
 
     private val subjectSpecs: List<DemoSubjectSpec> =
         listOf(
@@ -140,64 +172,24 @@ object DemoPortalFixture {
             DemoSlotSpec("thu-sports", SUBJECT_SPORTS, WEEKDAY_THURSDAY, range(14, 30, 16, 10), 2),
         )
 
-    private const val WEEKDAY_TUESDAY = 1
-    private const val WEEKDAY_WEDNESDAY = 2
-    private const val WEEKDAY_THURSDAY = 3
-
-    private val pinnedAnswers: Map<Pair<LocalDate, String>, Answer> =
-        mapOf(
-            // Sep 7 (Mon): all attended -> GREEN
-            (DAY_SEP_07_GREEN to "mon-ml2") to Answer.ATTENDED,
-            (DAY_SEP_07_GREEN to "mon-cn") to Answer.ATTENDED,
-            (DAY_SEP_07_GREEN to "mon-cv") to Answer.ATTENDED,
-            (DAY_SEP_07_GREEN to "mon-os") to Answer.ATTENDED,
-            // Sep 8 (Tue): ML-2 partial -> BLUE
-            (DAY_SEP_08_BLUE_PARTIAL to "tue-cn") to Answer.ATTENDED,
-            (DAY_SEP_08_BLUE_PARTIAL to "tue-gt") to Answer.ATTENDED,
-            (DAY_SEP_08_BLUE_PARTIAL to "tue-ml2") to Answer.PARTIAL,
-            (DAY_SEP_08_BLUE_PARTIAL to "tue-os") to Answer.ATTENDED,
-            // Sep 9 (Wed): CN partial -> BLUE
-            (DAY_SEP_09_BLUE_PARTIAL to "wed-cn") to Answer.PARTIAL,
-            (DAY_SEP_09_BLUE_PARTIAL to "wed-cv") to Answer.ATTENDED,
-            (DAY_SEP_09_BLUE_PARTIAL to "wed-os") to Answer.ATTENDED,
-            (DAY_SEP_09_BLUE_PARTIAL to "wed-apt") to Answer.CANCELLED,
-            // Sep 14 (Mon): CN absent, rest attended -> BLUE (mixed)
-            (DAY_SEP_14_BLUE_MIXED to "mon-ml2") to Answer.ATTENDED,
-            (DAY_SEP_14_BLUE_MIXED to "mon-cn") to Answer.ABSENT,
-            (DAY_SEP_14_BLUE_MIXED to "mon-cv") to Answer.ATTENDED,
-            (DAY_SEP_14_BLUE_MIXED to "mon-os") to Answer.ATTENDED,
-            // Sep 16 (Wed): CN 2nd partial so tracked CN attended periods stays even (48/58)
-            (DAY_SEP_16_CN_PARTIAL to "wed-cn") to Answer.PARTIAL,
-            // Oct 8 (Thu): all absent -> RED
-            (DAY_OCT_08_RED to "thu-gt") to Answer.ABSENT,
-            (DAY_OCT_08_RED to "thu-cv") to Answer.ABSENT,
-            (DAY_OCT_08_RED to "thu-sports") to Answer.ABSENT,
-            // Nov 2 (Mon): all attended -> GREEN in November
-            (DAY_NOV_02_GREEN to "mon-ml2") to Answer.ATTENDED,
-            (DAY_NOV_02_GREEN to "mon-cn") to Answer.ATTENDED,
-            (DAY_NOV_02_GREEN to "mon-cv") to Answer.ATTENDED,
-            (DAY_NOV_02_GREEN to "mon-os") to Answer.ATTENDED,
-            // Nov 3 (Tue): OS absent, rest attended -> BLUE in November
-            (DAY_NOV_03_BLUE_MIXED to "tue-cn") to Answer.ATTENDED,
-            (DAY_NOV_03_BLUE_MIXED to "tue-gt") to Answer.ATTENDED,
-            (DAY_NOV_03_BLUE_MIXED to "tue-ml2") to Answer.ATTENDED,
-            (DAY_NOV_03_BLUE_MIXED to "tue-os") to Answer.ABSENT,
-            // Nov 5 (Thu): all absent -> RED in November
-            (DAY_NOV_05_RED to "thu-gt") to Answer.ABSENT,
-            (DAY_NOV_05_RED to "thu-cv") to Answer.ABSENT,
-            (DAY_NOV_05_RED to "thu-sports") to Answer.ABSENT,
-            // Nov 12 (Thu, fixture today): GT & CV attended, Sports absent -> BLUE
-            (DAY_NOV_12_BLUE_TODAY to "thu-gt") to Answer.ATTENDED,
-            (DAY_NOV_12_BLUE_TODAY to "thu-cv") to Answer.ATTENDED,
-            (DAY_NOV_12_BLUE_TODAY to "thu-sports") to Answer.ABSENT,
-        )
+    private val forceCancelledSlots: Set<Pair<LocalDate, String>> =
+        setOf(DAY_DEC_02_CN_EXCLUDED to "wed-cn")
 
     fun buildDataset(): DemoFixtureDataset {
-        val rawOccurrences = collectScheduledOccurrences()
-        val assigned = assignAllAnswers(rawOccurrences)
-        val trackedCounts = computeTrackedCounts(assigned)
+        val records = DemoPortalRecords.allRecords()
+        val holidays = deriveHolidays(records)
+        val rawOccurrences = collectScheduledOccurrences(holidays)
+        val matchResult = matchOccurrences(rawOccurrences, records)
+        val trackedCounts = computeTrackedCounts(matchResult.occurrences)
         val openingBalances = computeOpeningBalances(trackedCounts)
-        val summaries = buildSubjectSummaries(assigned, trackedCounts, openingBalances)
+        val summaries =
+            buildSubjectSummaries(
+                records = records,
+                matchedRecordsBySubject = matchResult.matchedRecordsBySubject,
+                occurrences = matchResult.occurrences,
+                trackedCounts = trackedCounts,
+                openingBalances = openingBalances,
+            )
         val overallPortal =
             AttendanceMath.overall(
                 subjectSpecs.map { AttendanceCount(it.portalAttended, it.portalTotal) },
@@ -212,20 +204,34 @@ object DemoPortalFixture {
             targetPercent = TARGET_PERCENT,
             subjects = subjectSpecs,
             slots = slotSpecs,
-            holidays = HOLIDAYS,
-            occurrences = assigned,
+            holidays = holidays,
+            occurrences = matchResult.occurrences,
             openingBalances = openingBalances,
             subjectSummaries = summaries,
             overallPortalCount = overallPortal,
         )
     }
 
-    private fun collectScheduledOccurrences(): List<Pair<LocalDate, DemoSlotSpec>> {
+    private fun deriveHolidays(records: List<PortalRecord>): Set<LocalDate> {
+        val scheduledWeekdays = slotSpecs.map { it.weekday }.toSet()
+        val datesWithPortalRows = records.map { it.date }.toSet()
+        val holidays = linkedSetOf<LocalDate>()
+        var date = SEMESTER_START_DATE
+        while (!date.isAfter(DATA_END_DATE)) {
+            if (date.appWeekday() in scheduledWeekdays && date !in datesWithPortalRows) {
+                holidays.add(date)
+            }
+            date = date.plusDays(1)
+        }
+        return holidays
+    }
+
+    private fun collectScheduledOccurrences(holidays: Set<LocalDate>): List<Pair<LocalDate, DemoSlotSpec>> {
         val slotsByWeekday = slotSpecs.groupBy { it.weekday }
         val result = mutableListOf<Pair<LocalDate, DemoSlotSpec>>()
         var date = SEMESTER_START_DATE
         while (!date.isAfter(DATA_END_DATE)) {
-            if (date !in HOLIDAYS) {
+            if (date !in holidays) {
                 val daySlots = slotsByWeekday[date.appWeekday()].orEmpty()
                 for (slot in daySlots) {
                     result.add(date to slot)
@@ -236,127 +242,85 @@ object DemoPortalFixture {
         return result
     }
 
-    private fun assignAllAnswers(rawOccurrences: List<Pair<LocalDate, DemoSlotSpec>>): List<DemoOccurrence> {
-        val unpinnedBySubjectAndSlot =
-            rawOccurrences
-                .filter { (date, slot) -> (date to slot.key) !in pinnedAnswers }
-                .groupBy { (_, slot) -> slot.subjectName }
+    private fun matchOccurrences(
+        rawOccurrences: List<Pair<LocalDate, DemoSlotSpec>>,
+        records: List<PortalRecord>,
+    ): MatchPassResult {
+        val recordsBySubjectAndDate = records.groupBy { it.subjectName to it.date }
+        val matchedBySubject = mutableMapOf<String, MutableSet<PortalRecord>>()
+        var remainingSportsAbsent = SPORTS_MAX_ABSENT_OCCURRENCES
 
-        val dynamicAnswers = mutableMapOf<Pair<LocalDate, String>, Answer>()
-        assignAptitude(unpinnedBySubjectAndSlot[SUBJECT_APTITUDE].orEmpty(), dynamicAnswers)
-        assignMl2(unpinnedBySubjectAndSlot[SUBJECT_ML2].orEmpty(), dynamicAnswers)
-        assignCn(unpinnedBySubjectAndSlot[SUBJECT_CN].orEmpty(), dynamicAnswers)
-        assignGraphTheory(unpinnedBySubjectAndSlot[SUBJECT_GRAPH_THEORY].orEmpty(), dynamicAnswers)
-        assignOs(unpinnedBySubjectAndSlot[SUBJECT_OS].orEmpty(), dynamicAnswers)
-        assignComputerVision(unpinnedBySubjectAndSlot[SUBJECT_COMPUTER_VISION].orEmpty(), dynamicAnswers)
-        assignSports(unpinnedBySubjectAndSlot[SUBJECT_SPORTS].orEmpty(), dynamicAnswers)
+        val occurrences =
+            rawOccurrences.map { (date, slot) ->
+                val answer =
+                    when {
+                        slot.subjectName == SUBJECT_APTITUDE -> Answer.CANCELLED
+                        slot.subjectName == SUBJECT_SPORTS -> {
+                            if (remainingSportsAbsent > 0) {
+                                remainingSportsAbsent--
+                                Answer.ABSENT
+                            } else {
+                                Answer.CANCELLED
+                            }
+                        }
+                        (date to slot.key) in forceCancelledSlots -> Answer.CANCELLED
+                        else -> {
+                            val matching =
+                                matchingRecordsForSlot(
+                                    slot = slot,
+                                    dayRecords = recordsBySubjectAndDate[slot.subjectName to date].orEmpty(),
+                                )
+                            matchedBySubject.getOrPut(slot.subjectName) { mutableSetOf() }.addAll(matching)
+                            resolveSlotAnswer(slot = slot, matching = matching)
+                        }
+                    }
+                DemoOccurrence(date = date, slot = slot, answer = answer)
+            }
 
-        return rawOccurrences.map { (date, slot) ->
-            val key = date to slot.key
-            val answer =
-                pinnedAnswers[key]
-                    ?: dynamicAnswers[key]
-                    ?: error("Missing deterministic answer for $key")
-            DemoOccurrence(date = date, slot = slot, answer = answer)
+        return MatchPassResult(occurrences = occurrences, matchedRecordsBySubject = matchedBySubject)
+    }
+
+    private fun matchingRecordsForSlot(
+        slot: DemoSlotSpec,
+        dayRecords: List<PortalRecord>,
+    ): List<PortalRecord> {
+        val slotPeriods = coveredPeriods(slot.timeRange.start, slot.timeRange.end)
+        return dayRecords.filter { record ->
+            coveredPeriods(record.start, record.end).any { it in slotPeriods }
         }
     }
 
-    private fun assignAptitude(
-        occurrences: List<Pair<LocalDate, DemoSlotSpec>>,
-        out: MutableMap<Pair<LocalDate, String>, Answer>,
-    ) {
-        occurrences.forEach { (date, slot) -> out[date to slot.key] = Answer.CANCELLED }
-    }
+    private fun resolveSlotAnswer(
+        slot: DemoSlotSpec,
+        matching: List<PortalRecord>,
+    ): Answer? {
+        if (matching.isEmpty()) return Answer.CANCELLED
+        if (matching.any { it.status == PortalStatus.NS }) return null
 
-    private fun assignMl2(
-        occurrences: List<Pair<LocalDate, DemoSlotSpec>>,
-        out: MutableMap<Pair<LocalDate, String>, Answer>,
-    ) {
-        occurrences.forEach { (date, slot) -> out[date to slot.key] = Answer.ATTENDED }
-    }
+        val slotPeriods = coveredPeriods(slot.timeRange.start, slot.timeRange.end)
+        val presentPeriods =
+            matching
+                .filter { it.status == PortalStatus.P }
+                .flatMap { coveredPeriods(it.start, it.end) }
+                .filter { it in slotPeriods }
+                .toSet()
 
-    private fun assignCn(
-        occurrences: List<Pair<LocalDate, DemoSlotSpec>>,
-        out: MutableMap<Pair<LocalDate, String>, Answer>,
-    ) {
-        // 25 unpinned CN [2] occurrences: 19 ATTENDED + 3 ABSENT + 3 CANCELLED -> tracked 48/58.
-        occurrences.forEachIndexed { index, (date, slot) ->
-            out[date to slot.key] =
-                when {
-                    index < 19 -> Answer.ATTENDED
-                    index < 22 -> Answer.ABSENT
-                    else -> Answer.CANCELLED
-                }
+        return when {
+            presentPeriods.size == slotPeriods.size -> Answer.ATTENDED
+            presentPeriods.isEmpty() -> Answer.ABSENT
+            slot.weight == 2 -> Answer.PARTIAL
+            else -> error("Unexpected partial period coverage for weight-1 slot ${slot.key}: $matching")
         }
     }
 
-    private fun assignGraphTheory(
-        occurrences: List<Pair<LocalDate, DemoSlotSpec>>,
-        out: MutableMap<Pair<LocalDate, String>, Answer>,
-    ) {
-        // Need +14/+14 attended: 6 tue-gt [1] (+6) + 4 thu-gt [2] (+8) = +14; rest CANCELLED.
-        val tueUnpinned = occurrences.filter { it.second.key == "tue-gt" }
-        val thuUnpinned = occurrences.filter { it.second.key == "thu-gt" }
-        tueUnpinned.forEachIndexed { index, (date, slot) ->
-            out[date to slot.key] = if (index < 6) Answer.ATTENDED else Answer.CANCELLED
-        }
-        thuUnpinned.forEachIndexed { index, (date, slot) ->
-            out[date to slot.key] = if (index < 4) Answer.ATTENDED else Answer.CANCELLED
-        }
-    }
-
-    private fun assignOs(
-        occurrences: List<Pair<LocalDate, DemoSlotSpec>>,
-        out: MutableMap<Pair<LocalDate, String>, Answer>,
-    ) {
-        // Need +23 attended & +2 absent: 1 tue-os ABSENT, 7 tue-os + 5 mon-os + 4 wed-os ATTENDED.
-        val monUnpinned = occurrences.filter { it.second.key == "mon-os" }
-        val tueUnpinned = occurrences.filter { it.second.key == "tue-os" }
-        val wedUnpinned = occurrences.filter { it.second.key == "wed-os" }
-        tueUnpinned.forEachIndexed { index, (date, slot) ->
-            out[date to slot.key] =
-                when {
-                    index == 0 -> Answer.ABSENT
-                    index < 8 -> Answer.ATTENDED
-                    else -> Answer.CANCELLED
-                }
-        }
-        monUnpinned.forEachIndexed { index, (date, slot) ->
-            out[date to slot.key] = if (index < 5) Answer.ATTENDED else Answer.CANCELLED
-        }
-        wedUnpinned.forEachIndexed { index, (date, slot) ->
-            out[date to slot.key] = if (index < 4) Answer.ATTENDED else Answer.CANCELLED
-        }
-    }
-
-    private fun assignComputerVision(
-        occurrences: List<Pair<LocalDate, DemoSlotSpec>>,
-        out: MutableMap<Pair<LocalDate, String>, Answer>,
-    ) {
-        // Need +12/+12 attended: 4 wed-cv [2] (+8) + 4 mon-cv [1] (+4); rest CANCELLED.
-        val monUnpinned = occurrences.filter { it.second.key == "mon-cv" }
-        val wedUnpinned = occurrences.filter { it.second.key == "wed-cv" }
-        val thuUnpinned = occurrences.filter { it.second.key == "thu-cv" }
-        wedUnpinned.forEachIndexed { index, (date, slot) ->
-            out[date to slot.key] = if (index < 4) Answer.ATTENDED else Answer.CANCELLED
-        }
-        monUnpinned.forEachIndexed { index, (date, slot) ->
-            out[date to slot.key] = if (index < 4) Answer.ATTENDED else Answer.CANCELLED
-        }
-        thuUnpinned.forEach { (date, slot) ->
-            out[date to slot.key] = Answer.CANCELLED
-        }
-    }
-
-    private fun assignSports(
-        occurrences: List<Pair<LocalDate, DemoSlotSpec>>,
-        out: MutableMap<Pair<LocalDate, String>, Answer>,
-    ) {
-        // 8 unpinned thu-sports [2]: 7 ABSENT (0/14) + 1 CANCELLED -> tracked 0/20.
-        occurrences.forEachIndexed { index, (date, slot) ->
-            out[date to slot.key] = if (index < 7) Answer.ABSENT else Answer.CANCELLED
-        }
-    }
+    private fun coveredPeriods(
+        start: LocalTime,
+        end: LocalTime,
+    ): Set<Int> =
+        periodGrid
+            .filter { period -> maxOf(start, period.range.start).isBefore(minOf(end, period.range.end)) }
+            .map { it.index }
+            .toSet()
 
     private fun computeTrackedCounts(occurrences: List<DemoOccurrence>): Map<String, AttendanceCount> =
         subjectSpecs.associate { spec ->
@@ -376,7 +340,7 @@ object DemoPortalFixture {
                     Answer.ABSENT, Answer.BUNKED -> {
                         total += item.slot.weight
                     }
-                    Answer.CANCELLED, Answer.HOLIDAY -> Unit
+                    Answer.CANCELLED, Answer.HOLIDAY, null -> Unit
                 }
             }
             spec.name to AttendanceCount(attended = attended, total = total)
@@ -398,34 +362,41 @@ object DemoPortalFixture {
         }
 
     private fun buildSubjectSummaries(
+        records: List<PortalRecord>,
+        matchedRecordsBySubject: Map<String, Set<PortalRecord>>,
         occurrences: List<DemoOccurrence>,
         trackedCounts: Map<String, AttendanceCount>,
         openingBalances: Map<String, AttendanceCount>,
-    ): Map<String, DemoSubjectSummary> =
-        subjectSpecs.associate { spec ->
+    ): Map<String, DemoSubjectSummary> {
+        val recordsBySubject = records.groupBy { it.subjectName }
+        return subjectSpecs.associate { spec ->
+            val portalRows = recordsBySubject[spec.name].orEmpty()
+            val matchedRows = matchedRecordsBySubject[spec.name].orEmpty()
             val items = occurrences.filter { it.slot.subjectName == spec.name }
-            val scheduledPeriods = items.sumOf { it.slot.weight }
             val cancelledItems = items.filter { it.answer == Answer.CANCELLED }
             val tracked = trackedCounts.getValue(spec.name)
             val opening = openingBalances.getValue(spec.name)
-            val finalCount = tracked + opening
-            val absentPeriods = tracked.total - tracked.attended
 
             spec.name to
                 DemoSubjectSummary(
                     subjectName = spec.name,
+                    portalRowsRead = portalRows.size,
+                    matchedRows = matchedRows.size,
+                    openingRows = portalRows.size - matchedRows.size,
                     scheduledOccurrences = items.size,
-                    scheduledPeriods = scheduledPeriods,
-                    answeredOccurrences = items.size,
+                    scheduledPeriods = items.sumOf { it.slot.weight },
+                    answeredOccurrences = items.count { it.answer != null },
+                    unansweredOccurrences = items.count { it.answer == null },
                     attendedPeriods = tracked.attended,
-                    absentPeriods = absentPeriods,
+                    absentPeriods = tracked.total - tracked.attended,
                     cancelledOccurrences = cancelledItems.size,
                     cancelledPeriods = cancelledItems.sumOf { it.slot.weight },
                     trackedCount = tracked,
                     openingBalance = opening,
-                    finalCount = finalCount,
+                    finalCount = tracked + opening,
                 )
         }
+    }
 
     private fun verifyPortalInvariant(
         summaries: Map<String, DemoSubjectSummary>,
@@ -433,6 +404,12 @@ object DemoPortalFixture {
     ) {
         for (spec in subjectSpecs) {
             val summary = summaries.getValue(spec.name)
+            check(summary.openingBalance.attended >= 0 && summary.openingBalance.total >= 0) {
+                "Negative opening balance for ${spec.name}: ${summary.openingBalance}"
+            }
+            check(summary.openingBalance.attended <= summary.openingBalance.total) {
+                "Invalid opening balance for ${spec.name}: ${summary.openingBalance}"
+            }
             check(summary.finalCount == AttendanceCount(spec.portalAttended, spec.portalTotal)) {
                 "Fixture mismatch for ${spec.name}: got ${summary.finalCount}, " +
                     "expected ${spec.portalAttended}/${spec.portalTotal}"

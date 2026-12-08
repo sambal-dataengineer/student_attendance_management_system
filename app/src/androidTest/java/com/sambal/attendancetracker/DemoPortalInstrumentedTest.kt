@@ -5,7 +5,9 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -79,6 +81,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -194,9 +197,15 @@ class DemoPortalInstrumentedTest {
             assertEquals(15, slots.size)
             assertTrue(slots.all { !it.createdAt.isAfter(DemoPortalFixture.SLOT_CREATED_AT) })
 
+            val answeredCount = dataset.occurrences.count { it.answer != null }
             val events = database.attendanceEventDao().observeAll().first()
-            assertEquals(dataset.occurrences.size, events.size)
+            assertEquals(answeredCount, events.size)
             assertTrue(events.all { it.eventType == EventType.ANSWERED.name })
+
+            val pendingCheckIns = ObservePendingCheckIns(checkInRepository)(fixtureClock.instant()).first()
+            assertEquals(1, pendingCheckIns.size)
+            assertEquals(DemoPortalFixture.DAY_DEC_08_UNANSWERED, pendingCheckIns.single().localDate)
+            assertNull(pendingCheckIns.single().answer)
         }
 
         launchAppRoot()
@@ -243,65 +252,56 @@ class DemoPortalInstrumentedTest {
             statusLine = expectedBehindStatus(need = 63, twoPeriodNeed = 32),
         )
 
-        // Open History Calendar from Today: should open on November 2026 (fixture clock 2026-11-12).
+        // Open History Calendar from Today: should open on December 2026 (fixture clock 2026-12-08).
         waitForTab(context.getString(R.string.tab_today)).performClick()
         waitForTag(TEST_TAG_TODAY_CALENDAR_BUTTON).performClick()
         waitForTag(TEST_TAG_CALENDAR_SCREEN).assertIsDisplayed()
+        waitForText("December 2026").assertIsDisplayed()
+
+        waitForTag(calendarDayCellTag(DemoPortalFixture.DAY_DEC_08_UNANSWERED))
+            .assertContentDescriptionEquals("8 December, Not answered, Today")
+
+        // Navigate back to October 2026 (Dec -> Nov -> Oct) and verify Thu 2026-10-01 RED.
+        composeRule.onNodeWithTag(TEST_TAG_CALENDAR_PREV_MONTH).performClick()
         waitForText("November 2026").assertIsDisplayed()
-
-        waitForTag(calendarDayCellTag(DemoPortalFixture.DAY_NOV_02_GREEN))
-            .assertContentDescriptionEquals("2 November, Attended all classes")
-        composeRule
-            .onNodeWithTag(calendarDayCellTag(DemoPortalFixture.DAY_NOV_05_RED))
-            .assertContentDescriptionEquals("5 November, Absent all classes")
-        composeRule
-            .onNodeWithTag(calendarDayCellTag(DemoPortalFixture.DAY_NOV_03_BLUE_MIXED))
-            .assertContentDescriptionEquals("3 November, Mixed or partial attendance")
-        composeRule
-            .onNodeWithTag(calendarDayCellTag(DemoPortalFixture.DAY_NOV_12_BLUE_TODAY))
-            .assertContentDescriptionEquals("12 November, Mixed or partial attendance, Today")
-
-        // Tap Nov 3 -> verify mixed day sheet rows.
-        composeRule.onNodeWithTag(calendarDayCellTag(DemoPortalFixture.DAY_NOV_03_BLUE_MIXED)).performClick()
-        waitForTag(TEST_TAG_CALENDAR_DAY_SHEET).assertIsDisplayed()
-        waitForText("Tuesday, 3 November 2026").assertIsDisplayed()
-        waitForText(DemoPortalFixture.SUBJECT_CN).assertIsDisplayed()
-        waitForText(DemoPortalFixture.SUBJECT_OS).assertIsDisplayed()
-        dismissCalendarDaySheet()
-
-        // Navigate back to October 2026 -> verify Oct 2 holiday and Oct 8 red.
         composeRule.onNodeWithTag(TEST_TAG_CALENDAR_PREV_MONTH).performClick()
         waitForText("October 2026").assertIsDisplayed()
-        waitForTag(calendarDayCellTag(DemoPortalFixture.HOLIDAY_OCT_2))
-            .assertContentDescriptionEquals("2 October, Holiday")
-        composeRule
-            .onNodeWithTag(calendarDayCellTag(DemoPortalFixture.DAY_OCT_08_RED))
-            .assertContentDescriptionEquals("8 October, Absent all classes")
 
-        composeRule.onNodeWithTag(calendarDayCellTag(DemoPortalFixture.HOLIDAY_OCT_2)).performClick()
+        waitForTag(calendarDayCellTag(DemoPortalFixture.DAY_OCT_01_RED))
+            .assertContentDescriptionEquals("1 October, Absent all classes")
+        composeRule.onNodeWithTag(calendarDayCellTag(DemoPortalFixture.DAY_OCT_01_RED)).performClick()
         waitForTag(TEST_TAG_CALENDAR_DAY_SHEET).assertIsDisplayed()
-        waitForText(context.getString(R.string.calendar_sheet_holiday)).assertIsDisplayed()
+        waitForText("Thursday, 1 October 2026").assertIsDisplayed()
+        waitForText(DemoPortalFixture.SUBJECT_GRAPH_THEORY).assertIsDisplayed()
+        waitForText(DemoPortalFixture.SUBJECT_COMPUTER_VISION).assertIsDisplayed()
+        waitForText(DemoPortalFixture.SUBJECT_SPORTS).assertIsDisplayed()
+        val absentNodesInSheet =
+            composeRule
+                .onAllNodes(
+                    hasText(context.getString(R.string.calendar_result_absent)) and
+                        hasAnyAncestor(hasTestTag(TEST_TAG_CALENDAR_DAY_SHEET)),
+                ).fetchSemanticsNodes()
+        assertEquals(2, absentNodesInSheet.size)
+        waitForText(context.getString(R.string.calendar_result_cancelled)).assertIsDisplayed()
         dismissCalendarDaySheet()
 
-        // Navigate back to September 2026 -> verify Sep 7 green, Sep 8/9/14 blue, and partial sheet.
+        // Navigate back to September 2026 -> verify Sep 8 GREEN, Sep 14 YELLOW, Sep 29 BLUE & CN Partial.
         composeRule.onNodeWithTag(TEST_TAG_CALENDAR_PREV_MONTH).performClick()
         waitForText("September 2026").assertIsDisplayed()
-        waitForTag(calendarDayCellTag(DemoPortalFixture.DAY_SEP_07_GREEN))
-            .assertContentDescriptionEquals("7 September, Attended all classes")
-        composeRule
-            .onNodeWithTag(calendarDayCellTag(DemoPortalFixture.DAY_SEP_08_BLUE_PARTIAL))
-            .assertContentDescriptionEquals("8 September, Mixed or partial attendance")
-        composeRule
-            .onNodeWithTag(calendarDayCellTag(DemoPortalFixture.DAY_SEP_09_BLUE_PARTIAL))
-            .assertContentDescriptionEquals("9 September, Mixed or partial attendance")
-        composeRule
-            .onNodeWithTag(calendarDayCellTag(DemoPortalFixture.DAY_SEP_14_BLUE_MIXED))
-            .assertContentDescriptionEquals("14 September, Mixed or partial attendance")
 
-        composeRule.onNodeWithTag(calendarDayCellTag(DemoPortalFixture.DAY_SEP_08_BLUE_PARTIAL)).performClick()
+        waitForTag(calendarDayCellTag(DemoPortalFixture.DAY_SEP_08_GREEN))
+            .assertContentDescriptionEquals("8 September, Attended all classes")
+        composeRule
+            .onNodeWithTag(calendarDayCellTag(DemoPortalFixture.HOLIDAY_SEP_14))
+            .assertContentDescriptionEquals("14 September, Holiday")
+        composeRule
+            .onNodeWithTag(calendarDayCellTag(DemoPortalFixture.DAY_SEP_29_BLUE_CN_PARTIAL))
+            .assertContentDescriptionEquals("29 September, Mixed or partial attendance")
+
+        composeRule.onNodeWithTag(calendarDayCellTag(DemoPortalFixture.DAY_SEP_29_BLUE_CN_PARTIAL)).performClick()
         waitForTag(TEST_TAG_CALENDAR_DAY_SHEET).assertIsDisplayed()
-        waitForText("Tuesday, 8 September 2026").assertIsDisplayed()
-        waitForText(DemoPortalFixture.SUBJECT_ML2).assertIsDisplayed()
+        waitForText("Tuesday, 29 September 2026").assertIsDisplayed()
+        waitForText(DemoPortalFixture.SUBJECT_CN).assertIsDisplayed()
         waitForText(context.getString(R.string.calendar_result_partial)).assertIsDisplayed()
         dismissCalendarDaySheet()
     }
