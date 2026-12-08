@@ -65,29 +65,31 @@ class HolidayUseCasesTest {
     }
 
     @Test
-    fun markHoliday_rejectsOutOfRangeDates_andAllowsExactBounds() =
+    fun markAndRemoveHoliday_enforcePastTodayAnsweredAndAllowArbitraryFuture() =
         runTest {
-            val useCase = createMarkHoliday()
+            val markUseCase = createMarkHoliday()
+            val removeUseCase = createRemoveHoliday()
             val today = LocalDate.of(2026, 12, 8)
 
-            val tooOld = useCase(today.minusDays(8))
-            assertTrue(tooOld is MarkHolidayResult.OutOfRange)
+            assertTrue(markUseCase(today.minusDays(1)) is MarkHolidayResult.LockedPast)
+            assertTrue(removeUseCase(today.minusDays(1)) is RemoveHolidayResult.LockedPast)
 
-            val tooFar = useCase(today.plusDays(366))
-            assertTrue(tooFar is MarkHolidayResult.OutOfRange)
+            val todayMarked = markUseCase(today) as MarkHolidayResult.Marked
+            assertFalse(todayMarked.alreadyMarked)
 
-            val minValid = useCase(today.minusDays(7)) as MarkHolidayResult.Marked
-            assertFalse(minValid.alreadyMarked)
-
-            val maxValid = useCase(today.plusDays(365)) as MarkHolidayResult.Marked
-            assertFalse(maxValid.alreadyMarked)
-
-            val duplicate = useCase(today.minusDays(7)) as MarkHolidayResult.Marked
+            val duplicate = markUseCase(today) as MarkHolidayResult.Marked
             assertTrue(duplicate.alreadyMarked)
+
+            val todayRemoved = removeUseCase(today) as RemoveHolidayResult.Removed
+            assertEquals(0, todayRemoved.reopenedCount)
+
+            val farFuture = markUseCase(today.plusDays(400)) as MarkHolidayResult.Marked
+            assertFalse(farFuture.alreadyMarked)
+            assertTrue(holidayRepository.isHoliday(today.plusDays(400)))
         }
 
     @Test
-    fun markHoliday_e3_resolvesOnlyUnansweredCheckIns_cancelsNotifications_andPreservesUserAnswers() =
+    fun markHoliday_rejectsTodayWithRealAnswer_andE3ResolvesUnansweredOnUnansweredToday() =
         runTest {
             val today = LocalDate.of(2026, 12, 8)
             val answered =
@@ -120,12 +122,19 @@ class HolidayUseCasesTest {
                 )
             checkInRepository.checkInsFlow.value = listOf(answered, pending)
 
+            // Once any class today has a real answer, marking today as holiday is locked.
+            assertTrue(createMarkHoliday()(today) is MarkHolidayResult.LockedAnswered)
+            assertFalse(holidayRepository.isHoliday(today))
+            assertTrue(cancelledIds.isEmpty())
+            assertEquals(0, rescheduleCount)
+
+            // If today has only unanswered classes, E3 resolves them to HOLIDAY and cancels notifications.
+            checkInRepository.checkInsFlow.value = listOf(pending)
             val result = createMarkHoliday()(today) as MarkHolidayResult.Marked
             assertEquals(1, result.resolvedCount)
             assertEquals(listOf("ci-pending"), cancelledIds)
             assertEquals(1, rescheduleCount)
 
-            assertEquals(Answer.ATTENDED, checkInRepository.getById("ci-answered")?.answer)
             assertEquals(Answer.HOLIDAY, checkInRepository.getById("ci-pending")?.answer)
             val pendingEvents = checkInRepository.getForCheckIn("ci-pending")
             assertEquals(EventType.HOLIDAY_APPLIED, pendingEvents.single().eventType)

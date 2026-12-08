@@ -126,21 +126,11 @@
     <!-- Today & Timetable -->
     <string name="today_empty_title">No classes today 🎉</string>
     <string name="today_empty_body">Enjoy your free day, or add classes in Timetable anytime.</string>
-    <string name="today_action_pending">Pending</string>
-    <string name="today_action_history">History</string>
-    <string name="today_action_holiday">Holiday</string>
-    <string name="today_pending_badge_cd">%1$d pending check-ins</string>
     <string name="today_holiday_banner">🏖 Holiday today</string>
-    <string name="today_holiday_mark_today">Mark today as holiday</string>
-    <string name="today_holiday_mark_tomorrow">Mark tomorrow as holiday</string>
-    <string name="today_holiday_remove_today">Remove today\'s holiday</string>
-    <string name="today_holiday_remove_tomorrow">Remove tomorrow\'s holiday</string>
-    <string name="today_holiday_remove_button">Remove holiday</string>
-    <string name="today_holiday_remove_confirm_body">Remove the holiday? Classes that already ended today will go to Pending so you can answer them. Classes that haven\'t ended yet will ask you as usual.</string>
     <string name="holiday_marked_feedback">🏖 Marked %1$s as a holiday.</string>
     <string name="holiday_already_marked_feedback">🏖 %1$s is already marked as a holiday.</string>
-    <string name="holiday_out_of_range">Holidays can only be marked from 7 days ago to 365 days ahead.</string>
-    <string name="today_holiday_removed_feedback">Holiday removed</string>
+    <string name="holiday_locked_past">Past holidays cannot be changed.</string>
+    <string name="holiday_locked_answered">Today already has answers.</string>
     <string name="holiday_removed_feedback">Removed holiday for %1$s.</string>
     <string name="timetable_full_week_toggle">Full week</string>
     <string name="timetable_add_class_cd">Add class</string>
@@ -183,31 +173,14 @@
     <string name="confirmation_can_skip">You can skip %1$d more.</string>
     <string name="confirmation_need_attend">You need to attend %1$d more to reach %2$d%%.</string>
     <string name="action_undo_label">↩ Undo</string>
-    <string name="action_undo_last_answer">↩ Undo last answer</string>
     <string name="undo_nothing_left">Nothing to undo</string>
-    <string name="undo_reverted_feedback">Undid %1$s (%2$s).</string>
     <string name="checkin_rejected_holiday">That day is marked as a holiday, so there\'s nothing to record.</string>
     <string name="checkin_already_answered">That check-in was already answered as %1$s. Use Undo to change it.</string>
-    <string name="pending_title">Pending</string>
-    <string name="pending_empty_title">All caught up 🎉</string>
-    <string name="pending_empty_body">No unanswered check-ins from the last 7 days.</string>
-    <string name="pending_date_time">%1$s · %2$s</string>
-    <string name="history_title">History</string>
-    <string name="history_empty_title">No check-ins answered yet</string>
-    <string name="history_empty_body">Your past attendance answers will appear here.</string>
-    <string name="history_change_answer_title">Change answer</string>
-    <string name="history_change_answer_subtitle">%1$s · %2$s (%3$s)</string>
-    <string name="history_answer_updated">Updated %1$s to %2$s.</string>
-    <string name="history_answer_attended">✅ Attended</string>
-    <string name="history_answer_partial">◐ Attended 1 of 2</string>
-    <string name="history_answer_absent">❌ Absent</string>
-    <string name="history_answer_bunked">🏖 Bunked</string>
-    <string name="history_answer_cancelled">🚫 Cancelled</string>
-    <string name="history_answer_holiday">🎉 Holiday</string>
 
-    <!-- History calendar -->
-    <string name="today_action_calendar_cd">History calendar</string>
-    <string name="calendar_title">History calendar</string>
+    <!-- Calendar -->
+    <string name="today_action_calendar_cd">Calendar</string>
+    <string name="today_action_calendar_unanswered_cd">Calendar, classes waiting for an answer</string>
+    <string name="calendar_title">Calendar</string>
     <string name="calendar_prev_month_cd">Previous month</string>
     <string name="calendar_next_month_cd">Next month</string>
     <string name="calendar_legend_attended">Attended</string>
@@ -218,6 +191,11 @@
     <string name="calendar_legend_unanswered">Not answered</string>
     <string name="calendar_sheet_holiday">🏖 Holiday</string>
     <string name="calendar_sheet_no_classes">No classes</string>
+    <string name="calendar_mark_holiday_button">Mark as holiday</string>
+    <string name="calendar_remove_holiday_button">Remove holiday</string>
+    <string name="calendar_holiday_locked_answered">Today already has answers.</string>
+    <string name="calendar_sheet_locked_note">Locked — past days older than last week are view-only.</string>
+    <string name="calendar_result_not_started">Not started</string>
     <string name="calendar_result_attended">Attended</string>
     <string name="calendar_result_absent">Absent</string>
     <string name="calendar_result_partial">Partial</string>
@@ -306,7 +284,7 @@
     <string name="holidays_section_past">Past</string>
     <string name="holidays_remove_cd">Remove holiday</string>
     <string name="holidays_remove_title">Remove holiday?</string>
-    <string name="holidays_remove_body">Ended classes from %1$s will move to Pending without sending notifications.</string>
+    <string name="holidays_remove_body">Ended classes from %1$s can be answered in the calendar without sending notifications.</string>
     <string name="holidays_remove_confirm">Remove</string>
 
     <!-- CSV export -->
@@ -336,7 +314,7 @@
     <string name="semester_name_error_empty">Enter a semester name (for example, Semester 2).</string>
     <string name="semester_name_error_too_long">Keep semester name under 40 characters.</string>
     <string name="semester_confirm_title">Confirm new semester</string>
-    <string name="semester_confirm_body">%1$s will be archived. Existing attendance records stay in History and are no longer counted in Stats, Today, Pending, or current exports.</string>
+    <string name="semester_confirm_body">%1$s will be archived. Existing attendance records stay in CSV exports and are no longer counted in Stats, Today, or current exports.</string>
     <string name="semester_confirm_action">Start %1$s</string>
     <string name="semester_started_feedback">Started %1$s.</string>
 

@@ -5,11 +5,27 @@ import kotlinx.coroutines.flow.Flow
 import java.time.Instant
 import java.time.LocalDate
 
-data class MarkHolidayPersistenceResult(
-    val holiday: Holiday,
-    val newlyMarked: Boolean,
-    val resolvedCheckInIds: List<String>,
-)
+sealed interface MarkHolidayPersistenceResult {
+    data class Marked(
+        val holiday: Holiday,
+        val newlyMarked: Boolean,
+        val resolvedCheckInIds: List<String>,
+    ) : MarkHolidayPersistenceResult
+
+    data object LockedPast : MarkHolidayPersistenceResult
+
+    data object LockedAnswered : MarkHolidayPersistenceResult
+}
+
+sealed interface RemoveHolidayPersistenceResult {
+    data class Removed(
+        val reopenedCount: Int,
+    ) : RemoveHolidayPersistenceResult
+
+    data object LockedPast : RemoveHolidayPersistenceResult
+
+    data object LockedAnswered : RemoveHolidayPersistenceResult
+}
 
 interface HolidayRepository {
     /** Observes all marked holidays ordered by date ascending. */
@@ -25,9 +41,9 @@ interface HolidayRepository {
     suspend fun removeHoliday(date: LocalDate)
 
     /**
-     * Atomically marks [date] as a holiday, resolves any unanswered check-ins on [date] to
-     * HOLIDAY with audit events (while preserving already-answered check-ins), and returns
-     * resolved check-in IDs for notification cancellation.
+     * Atomically enforces [canEditHoliday], marks [date] as a holiday, resolves any unanswered
+     * check-ins on [date] to HOLIDAY with audit events, and returns resolved check-in IDs for
+     * notification cancellation.
      */
     suspend fun markHolidayDate(
         date: LocalDate,
@@ -35,11 +51,11 @@ interface HolidayRepository {
     ): MarkHolidayPersistenceResult
 
     /**
-     * Atomically deletes the holiday on [date] and reverts any HOLIDAY-answered check-ins on
-     * [date] back to unanswered with audit events and notification suppression (E22).
+     * Atomically enforces [canEditHoliday], deletes the holiday on [date], and reverts any
+     * HOLIDAY-answered check-ins on [date] back to unanswered with notification suppression (E22).
      */
     suspend fun removeHolidayDate(
         date: LocalDate,
         now: Instant,
-    ): Int
+    ): RemoveHolidayPersistenceResult
 }

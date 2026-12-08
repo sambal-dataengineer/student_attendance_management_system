@@ -5,16 +5,17 @@ import app.cash.turbine.test
 import com.sambal.attendancetracker.domain.model.Answer
 import com.sambal.attendancetracker.domain.model.AppSettings
 import com.sambal.attendancetracker.domain.model.AttendanceCount
+import com.sambal.attendancetracker.domain.model.CheckIn
+import com.sambal.attendancetracker.domain.model.CheckInStatus
 import com.sambal.attendancetracker.domain.model.SetupState
 import com.sambal.attendancetracker.domain.model.TargetStatus
 import com.sambal.attendancetracker.domain.schedule.AlarmScheduler
 import com.sambal.attendancetracker.domain.schedule.AppTime
 import com.sambal.attendancetracker.domain.schedule.CheckInNotificationCanceller
+import com.sambal.attendancetracker.domain.schedule.TimeRange
 import com.sambal.attendancetracker.domain.usecase.AnswerCheckIn
 import com.sambal.attendancetracker.domain.usecase.EnsureCheckIns
-import com.sambal.attendancetracker.domain.usecase.MarkHoliday
 import com.sambal.attendancetracker.domain.usecase.ObservePendingCheckIns
-import com.sambal.attendancetracker.domain.usecase.RemoveHoliday
 import com.sambal.attendancetracker.domain.usecase.UndoLastAnswer
 import com.sambal.attendancetracker.presentation.timetable.TimetableViewModel
 import com.sambal.attendancetracker.testfakes.FakeCheckInRepository
@@ -130,7 +131,7 @@ class TodayAndTimetableViewModelTest {
                 advanceUntilIdle()
 
                 val before = viewModel.uiState.value
-                assertEquals(1, before.pendingCount)
+                assertTrue(before.hasUnansweredInWindow)
                 val mathsBefore = before.classes.first { it.subjectId == "s1" }
                 val physicsBefore = before.classes.first { it.subjectId == "s2" }
                 assertEquals(TodayClassStatus.AWAITING_ANSWER, mathsBefore.statusKind)
@@ -145,7 +146,7 @@ class TodayAndTimetableViewModelTest {
                 val mathsAfter =
                     viewModel.uiState.value.classes
                         .first { it.subjectId == "s1" }
-                assertEquals(0, viewModel.uiState.value.pendingCount)
+                assertFalse(viewModel.uiState.value.hasUnansweredInWindow)
                 assertEquals(TodayClassStatus.ANSWERED, mathsAfter.statusKind)
                 assertEquals(AttendanceCount(4, 5), mathsAfter.subjectCount)
                 assertEquals(80.0, mathsAfter.subjectPercent!!, 0.001)
@@ -157,7 +158,7 @@ class TodayAndTimetableViewModelTest {
                 val mathsUndone =
                     viewModel.uiState.value.classes
                         .first { it.subjectId == "s1" }
-                assertEquals(1, viewModel.uiState.value.pendingCount)
+                assertTrue(viewModel.uiState.value.hasUnansweredInWindow)
                 assertEquals(TodayClassStatus.AWAITING_ANSWER, mathsUndone.statusKind)
                 assertNull(mathsUndone.answer)
                 assertEquals(AttendanceCount(3, 4), mathsUndone.subjectCount)
@@ -395,21 +396,6 @@ class TodayAndTimetableViewModelTest {
                     clock = mutableClock,
                     checkInRepository = checkInRepository,
                 ),
-            markHoliday =
-                MarkHoliday(
-                    clock = mutableClock,
-                    holidayRepository = holidayRepository,
-                    notificationCanceller = CheckInNotificationCanceller { cancelledCheckInIds.add(it) },
-                    alarmScheduler = AlarmScheduler { alarmRescheduleCount += 1 },
-                ),
-            removeHoliday =
-                RemoveHoliday(
-                    clock = mutableClock,
-                    holidayRepository = holidayRepository,
-                    ensureCheckIns = ensureCheckIns,
-                    checkInRepository = checkInRepository,
-                    alarmScheduler = AlarmScheduler { alarmRescheduleCount += 1 },
-                ),
             observePendingCheckIns =
                 ObservePendingCheckIns(
                     checkInRepository = checkInRepository,
@@ -420,149 +406,59 @@ class TodayAndTimetableViewModelTest {
     }
 
     @Test
-    fun todayViewModel_markTodayAsHoliday_updatesHolidayBannerAndClassStatus() =
+    fun todayViewModel_calendarDotRespectsAnswerWindowBoundaries() =
         runTest(testDispatcher) {
-            seedTuesdayEndedAndUpcomingSlots()
-            val viewModel = createTodayViewModel()
-            val collectJob =
-                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect() }
+            // Today is Tue 2026-12-08; answer window is Mon 2026-11-30..Tue 2026-12-08.
+            val tuesday = LocalDate.of(2026, 12, 8)
+            mutableClock.currentInstant = tuesday.atTime(10, 0).atZone(AppTime.ZONE_ID).toInstant()
+            subjectRepository.flow.value = listOf(testSubject("s1", "Maths"))
 
-            viewModel.events.test {
-                advanceUntilIdle()
-                assertFalse(viewModel.uiState.value.isHolidayToday)
-
-                viewModel.onMarkTodayAsHolidayCompat()
-                advanceUntilIdle()
-
-                assertEquals(
-                    TodayEvent.ShowHolidayMarked(
-                        date = LocalDate.of(2026, 12, 8),
-                        alreadyMarked = false,
-                    ),
-                    awaitItem(),
+            val beforeWindow =
+                CheckIn(
+                    id = "ci-old",
+                    subjectId = "s1",
+                    slotId = "sl-old",
+                    localDate = LocalDate.of(2026, 11, 29),
+                    timeRange = TimeRange(LocalTime.of(9, 0), LocalTime.of(9, 50)),
+                    weight = 1,
+                    dueAt =
+                        LocalDate
+                            .of(2026, 11, 29)
+                            .atTime(9, 50)
+                            .atZone(AppTime.ZONE_ID)
+                            .toInstant(),
+                    status = CheckInStatus.MISSED,
+                    updatedAt = mutableClock.currentInstant,
                 )
-                assertTrue(viewModel.uiState.value.isHolidayToday)
-                assertEquals(0, viewModel.uiState.value.pendingCount)
-                assertTrue(
-                    viewModel.uiState.value.classes
-                        .all { it.statusKind == TodayClassStatus.HOLIDAY },
+            val insideWindowStart =
+                CheckIn(
+                    id = "ci-win",
+                    subjectId = "s1",
+                    slotId = "sl-win",
+                    localDate = LocalDate.of(2026, 11, 30),
+                    timeRange = TimeRange(LocalTime.of(9, 0), LocalTime.of(9, 50)),
+                    weight = 1,
+                    dueAt =
+                        LocalDate
+                            .of(2026, 11, 30)
+                            .atTime(9, 50)
+                            .atZone(AppTime.ZONE_ID)
+                            .toInstant(),
+                    status = CheckInStatus.MISSED,
+                    updatedAt = mutableClock.currentInstant,
                 )
-                assertTrue(alarmRescheduleCount >= 1)
-                cancelAndIgnoreRemainingEvents()
-            }
-            collectJob.cancel()
-        }
 
-    @Test
-    fun todayViewModel_holidayFlagsSwitchForTodayAndTomorrow_andRemoveFromBannerAndMenuWork() =
-        runTest(testDispatcher) {
-            seedTuesdayEndedAndUpcomingSlots()
-            val today = LocalDate.of(2026, 12, 8)
-            val tomorrow = today.plusDays(1)
+            checkInRepository.checkInsFlow.value = listOf(beforeWindow)
             val viewModel = createTodayViewModel()
             val collectJob =
                 backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect() }
+            advanceUntilIdle()
+            assertFalse(viewModel.uiState.value.hasUnansweredInWindow)
 
-            viewModel.events.test {
-                advanceUntilIdle()
-                assertFalse(viewModel.uiState.value.isHolidayToday)
-                assertFalse(viewModel.uiState.value.isHolidayTomorrow)
-                assertNull(viewModel.uiState.value.confirmRemoveHolidayDate)
+            checkInRepository.checkInsFlow.value = listOf(beforeWindow, insideWindowStart)
+            advanceUntilIdle()
+            assertTrue(viewModel.uiState.value.hasUnansweredInWindow)
 
-                viewModel.onMarkHoliday(TodayViewModel.TODAY_OFFSET_DAYS)
-                advanceUntilIdle()
-                assertEquals(TodayEvent.ShowHolidayMarked(today, alreadyMarked = false), awaitItem())
-                assertTrue(viewModel.uiState.value.isHolidayToday)
-                assertFalse(viewModel.uiState.value.isHolidayTomorrow)
-
-                viewModel.onMarkHoliday(TodayViewModel.TOMORROW_OFFSET_DAYS)
-                advanceUntilIdle()
-                assertEquals(TodayEvent.ShowHolidayMarked(tomorrow, alreadyMarked = false), awaitItem())
-                assertTrue(viewModel.uiState.value.isHolidayToday)
-                assertTrue(viewModel.uiState.value.isHolidayTomorrow)
-
-                // Requesting removal opens confirmation dialog; dismissing keeps holiday intact.
-                viewModel.onRequestRemoveHoliday(TodayViewModel.TODAY_OFFSET_DAYS)
-                advanceUntilIdle()
-                assertEquals(today, viewModel.uiState.value.confirmRemoveHolidayDate)
-                viewModel.onDismissRemoveHolidayDialog()
-                advanceUntilIdle()
-                assertNull(viewModel.uiState.value.confirmRemoveHolidayDate)
-                assertTrue(viewModel.uiState.value.isHolidayToday)
-
-                // Confirming removal from banner calls RemoveHoliday(today) and reopens ended class silently.
-                viewModel.onRequestRemoveHoliday(TodayViewModel.TODAY_OFFSET_DAYS)
-                advanceUntilIdle()
-                viewModel.onConfirmRemoveHoliday()
-                advanceUntilIdle()
-                assertEquals(TodayEvent.ShowHolidayRemoved, awaitItem())
-                assertNull(viewModel.uiState.value.confirmRemoveHolidayDate)
-                assertFalse(viewModel.uiState.value.isHolidayToday)
-                assertTrue(viewModel.uiState.value.isHolidayTomorrow)
-                assertFalse(holidayRepository.isHoliday(today))
-                assertEquals(1, viewModel.uiState.value.pendingCount)
-                val mathsAfter =
-                    viewModel.uiState.value.classes
-                        .first { it.subjectId == "s1" }
-                assertEquals(TodayClassStatus.AWAITING_ANSWER, mathsAfter.statusKind)
-                assertTrue(checkInRepository.getById(mathsAfter.checkInId!!)!!.notificationSuppressed)
-
-                // Removing tomorrow's holiday via menu confirmation calls RemoveHoliday(tomorrow).
-                viewModel.onRequestRemoveHoliday(TodayViewModel.TOMORROW_OFFSET_DAYS)
-                advanceUntilIdle()
-                assertEquals(tomorrow, viewModel.uiState.value.confirmRemoveHolidayDate)
-                viewModel.onConfirmRemoveHoliday()
-                advanceUntilIdle()
-                assertEquals(TodayEvent.ShowHolidayRemoved, awaitItem())
-                assertFalse(viewModel.uiState.value.isHolidayTomorrow)
-                assertFalse(holidayRepository.isHoliday(tomorrow))
-
-                cancelAndIgnoreRemainingEvents()
-            }
             collectJob.cancel()
         }
-
-    @Test
-    fun todayViewModel_undoAfterMarkHoliday_callsRemoveHolidayForMarkedDateAndRestoresState() =
-        runTest(testDispatcher) {
-            seedTuesdayEndedAndUpcomingSlots()
-            val today = LocalDate.of(2026, 12, 8)
-            val tomorrow = today.plusDays(1)
-            val viewModel = createTodayViewModel()
-            val collectJob =
-                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect() }
-
-            viewModel.events.test {
-                advanceUntilIdle()
-
-                viewModel.onMarkHoliday(TodayViewModel.TODAY_OFFSET_DAYS)
-                advanceUntilIdle()
-                assertEquals(TodayEvent.ShowHolidayMarked(today, alreadyMarked = false), awaitItem())
-                assertTrue(viewModel.uiState.value.isHolidayToday)
-                assertEquals(0, viewModel.uiState.value.pendingCount)
-
-                viewModel.onUndoMarkHoliday(today)
-                advanceUntilIdle()
-                assertEquals(TodayEvent.ShowHolidayRemoved, awaitItem())
-                assertFalse(viewModel.uiState.value.isHolidayToday)
-                assertFalse(holidayRepository.isHoliday(today))
-                assertEquals(1, viewModel.uiState.value.pendingCount)
-
-                viewModel.onMarkHoliday(TodayViewModel.TOMORROW_OFFSET_DAYS)
-                advanceUntilIdle()
-                assertEquals(TodayEvent.ShowHolidayMarked(tomorrow, alreadyMarked = false), awaitItem())
-                assertTrue(viewModel.uiState.value.isHolidayTomorrow)
-
-                viewModel.onUndoMarkHoliday(tomorrow)
-                advanceUntilIdle()
-                assertEquals(TodayEvent.ShowHolidayRemoved, awaitItem())
-                assertFalse(viewModel.uiState.value.isHolidayTomorrow)
-                assertFalse(holidayRepository.isHoliday(tomorrow))
-
-                cancelAndIgnoreRemainingEvents()
-            }
-            collectJob.cancel()
-        }
-
-    private fun TodayViewModel.onMarkTodayAsHolidayCompat() = onMarkHoliday(TodayViewModel.TODAY_OFFSET_DAYS)
 }

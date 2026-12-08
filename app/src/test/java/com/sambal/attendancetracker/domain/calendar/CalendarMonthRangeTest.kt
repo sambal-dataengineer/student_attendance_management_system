@@ -9,18 +9,26 @@ import java.time.YearMonth
 
 class CalendarMonthRangeTest {
     @Test
-    fun rangeStartsAtSemesterMonthAndEndsAtNextMonthAfterToday() {
-        val range =
+    fun rangeFollowsSpecExampleAndCapsPastStartAtSixMonthsBack() {
+        val specExample =
             calendarMonthRange(
-                semesterStartedOn = LocalDate.of(2026, 8, 17),
+                semesterStartedOn = LocalDate.of(2026, 9, 1),
                 today = LocalDate.of(2026, 12, 8),
             )
+        assertEquals(YearMonth.of(2026, 9), specExample.startMonth)
+        assertEquals(YearMonth.of(2027, 6), specExample.endMonth)
+        assertEquals(10, specExample.monthCount)
+        assertEquals(YearMonth.of(2026, 9), specExample.monthAt(0))
+        assertEquals(YearMonth.of(2027, 6), specExample.monthAt(9))
 
-        assertEquals(YearMonth.of(2026, 8), range.startMonth)
-        assertEquals(YearMonth.of(2027, 1), range.endMonth)
-        assertEquals(6, range.monthCount)
-        assertEquals(YearMonth.of(2026, 8), range.monthAt(0))
-        assertEquals(YearMonth.of(2027, 1), range.monthAt(5))
+        val olderSemester =
+            calendarMonthRange(
+                semesterStartedOn = LocalDate.of(2026, 1, 15),
+                today = LocalDate.of(2026, 12, 8),
+            )
+        assertEquals(YearMonth.of(2026, 6), olderSemester.startMonth)
+        assertEquals(YearMonth.of(2027, 6), olderSemester.endMonth)
+        assertEquals(13, olderSemester.monthCount)
     }
 
     @Test
@@ -31,17 +39,17 @@ class CalendarMonthRangeTest {
                 today = LocalDate.of(2026, 12, 8),
             )
 
-        assertEquals(2, range.monthCount)
+        assertEquals(7, range.monthCount)
         assertFalse(range.canGoPrevious(YearMonth.of(2026, 12)))
         assertTrue(range.canGoNext(YearMonth.of(2026, 12)))
-        assertTrue(range.canGoPrevious(YearMonth.of(2027, 1)))
-        assertFalse(range.canGoNext(YearMonth.of(2027, 1)))
+        assertTrue(range.canGoPrevious(YearMonth.of(2027, 6)))
+        assertFalse(range.canGoNext(YearMonth.of(2027, 6)))
 
         assertEquals(YearMonth.of(2026, 12), range.clamp(YearMonth.of(2026, 10)))
-        assertEquals(YearMonth.of(2027, 1), range.clamp(YearMonth.of(2027, 5)))
+        assertEquals(YearMonth.of(2027, 6), range.clamp(YearMonth.of(2027, 9)))
         assertEquals(YearMonth.of(2026, 12), range.clamp(YearMonth.of(2026, 12)))
         assertEquals(0, range.indexOf(YearMonth.of(2026, 11)))
-        assertEquals(1, range.indexOf(YearMonth.of(2027, 3)))
+        assertEquals(6, range.indexOf(YearMonth.of(2027, 8)))
     }
 
     @Test
@@ -50,14 +58,14 @@ class CalendarMonthRangeTest {
         val noSemester = calendarMonthRange(semesterStartedOn = null, today = today)
         val futureSemester =
             calendarMonthRange(
-                semesterStartedOn = LocalDate.of(2027, 6, 1),
+                semesterStartedOn = LocalDate.of(2027, 9, 1),
                 today = today,
             )
 
         assertEquals(YearMonth.of(2026, 12), noSemester.startMonth)
-        assertEquals(YearMonth.of(2027, 1), noSemester.endMonth)
-        assertEquals(YearMonth.of(2027, 1), futureSemester.startMonth)
-        assertEquals(YearMonth.of(2027, 1), futureSemester.endMonth)
+        assertEquals(YearMonth.of(2027, 6), noSemester.endMonth)
+        assertEquals(YearMonth.of(2027, 6), futureSemester.startMonth)
+        assertEquals(YearMonth.of(2027, 6), futureSemester.endMonth)
         assertEquals(1, futureSemester.monthCount)
     }
 

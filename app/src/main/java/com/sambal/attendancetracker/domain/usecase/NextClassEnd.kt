@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.first
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 
 data class ClassEndOccurrence(
     val slot: ClassSlot,
@@ -26,8 +27,8 @@ data class NextClassEndResult(
 )
 
 /**
- * Finds the earliest non-holiday active class END instant strictly after [now] within
- * today and the next 7 days (IST), returning all occurrences that share that instant.
+ * Finds the earliest non-holiday active class END instant strictly after [now] (IST),
+ * scanning past any marked holiday stretch and honoring the semester start date.
  */
 class NextClassEnd(
     private val clock: Clock,
@@ -60,7 +61,7 @@ class NextClassEnd(
                     .first()
                     .filter { it.subjectId in activeSubjectIds }
             }
-        return if (activeSlots.isEmpty()) {
+        return if (semester == null || activeSlots.isEmpty()) {
             null
         } else {
             val holidayDates =
@@ -70,7 +71,14 @@ class NextClassEnd(
                     .map { it.holidayDate }
                     .toSet()
             val today = now.atZone(AppTime.ZONE_ID).toLocalDate()
-            val candidates = collectUpcomingOccurrences(today, now, activeSlots, holidayDates)
+            val candidates =
+                collectEarliestDateOccurrences(
+                    today = today,
+                    now = now,
+                    semesterStartedOn = semester.startedOn,
+                    activeSlots = activeSlots,
+                    holidayDates = holidayDates,
+                )
             if (candidates.isEmpty()) {
                 null
             } else {
@@ -83,17 +91,26 @@ class NextClassEnd(
         }
     }
 
-    private fun collectUpcomingOccurrences(
+    private fun collectEarliestDateOccurrences(
         today: LocalDate,
         now: Instant,
+        semesterStartedOn: LocalDate,
         activeSlots: List<ClassSlot>,
         holidayDates: Set<LocalDate>,
     ): List<ClassEndOccurrence> {
+        // Scan past any future holiday block (at least 365 days ahead, or 1 week past the farthest holiday)
+        // and stop on the first active date with future occurrences since IST has no DST.
+        val maxHolidayOffset =
+            holidayDates.maxOfOrNull { ChronoUnit.DAYS.between(today, it).coerceAtLeast(0L) } ?: 0L
+        val maxLookahead = maxOf(LOOKAHEAD_DAYS, maxHolidayOffset + DAYS_PER_WEEK)
         val candidates = mutableListOf<ClassEndOccurrence>()
-        for (daysOffset in 0L..LOOKAHEAD_DAYS) {
+        for (daysOffset in 0L..maxLookahead) {
             val date = today.plusDays(daysOffset)
-            if (date !in holidayDates) {
+            if (!date.isBefore(semesterStartedOn) && date !in holidayDates) {
                 collectDateOccurrences(date, now, activeSlots, candidates)
+                if (candidates.isNotEmpty()) {
+                    break
+                }
             }
         }
         return candidates
@@ -123,6 +140,7 @@ class NextClassEnd(
     }
 
     companion object {
-        const val LOOKAHEAD_DAYS = 7L
+        const val LOOKAHEAD_DAYS = 365L
+        private const val DAYS_PER_WEEK = 7L
     }
 }

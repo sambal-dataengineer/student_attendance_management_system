@@ -18,7 +18,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,9 +43,11 @@ import androidx.compose.ui.unit.dp
 import com.sambal.attendancetracker.R
 import com.sambal.attendancetracker.domain.calendar.CalendarClassRecord
 import com.sambal.attendancetracker.domain.calendar.DayStatus
+import com.sambal.attendancetracker.domain.calendar.HolidayEditability
 import com.sambal.attendancetracker.domain.model.Answer
 import com.sambal.attendancetracker.domain.schedule.TimeFormatter
 import com.sambal.attendancetracker.domain.usecase.CalendarDayData
+import com.sambal.attendancetracker.presentation.components.AnswerButtonsFlow
 import com.sambal.attendancetracker.presentation.theme.AttendanceTheme
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -63,6 +67,10 @@ private val LEGEND_FLOW_VERTICAL_GAP = 8.dp
 private val SHEET_HORIZONTAL_PADDING = 24.dp
 private val SHEET_BOTTOM_PADDING = 24.dp
 private val SHEET_ITEM_GAP = 12.dp
+private val CLASS_CARD_PADDING = 12.dp
+private val CLASS_CARD_INNER_GAP = 8.dp
+private val MIN_TOUCH_HEIGHT = 48.dp
+private const val WEIGHT_TWO = 2
 private const val SYMBOL_STROKE_DP = 1.8f
 private const val HALF_CIRCLE_START_ANGLE = 90f
 private const val HALF_CIRCLE_SWEEP = 180f
@@ -326,7 +334,12 @@ private fun LegendStatusItem(
 }
 
 @Composable
-internal fun CalendarDayBottomSheetContent(day: CalendarDayData) {
+internal fun CalendarDayBottomSheetContent(
+    day: CalendarDayData,
+    onAnswerClass: (CalendarClassRecord, Answer) -> Unit,
+    onMarkHoliday: () -> Unit,
+    onRemoveHoliday: () -> Unit,
+) {
     Column(
         modifier =
             Modifier
@@ -341,6 +354,22 @@ internal fun CalendarDayBottomSheetContent(day: CalendarDayData) {
             style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onSurface,
         )
+
+        HolidayControlsSection(
+            isHoliday = day.isHoliday,
+            editability = day.holidayEditability,
+            onMarkHoliday = onMarkHoliday,
+            onRemoveHoliday = onRemoveHoliday,
+        )
+
+        if (!day.isHoliday && day.isBeforeAnswerWindow && day.classes.isNotEmpty()) {
+            Text(
+                text = stringResource(R.string.calendar_sheet_locked_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag(TEST_TAG_CALENDAR_SHEET_LOCKED_NOTE),
+            )
+        }
 
         when {
             day.isHoliday -> {
@@ -359,11 +388,21 @@ internal fun CalendarDayBottomSheetContent(day: CalendarDayData) {
             }
             else -> {
                 LazyColumn(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false),
                     verticalArrangement = Arrangement.spacedBy(SHEET_ITEM_GAP),
                 ) {
-                    items(day.classes) { record ->
-                        CalendarSheetClassRow(record = record)
+                    items(
+                        items = day.classes,
+                        key = { "${it.subjectName}_${it.timeRange.start}_${it.checkInId ?: "slot"}" },
+                    ) { record ->
+                        CalendarSheetClassRow(
+                            record = record,
+                            isInAnswerWindow = day.isInAnswerWindow,
+                            onAnswer = { answer -> onAnswerClass(record, answer) },
+                        )
                     }
                 }
             }
@@ -372,29 +411,109 @@ internal fun CalendarDayBottomSheetContent(day: CalendarDayData) {
 }
 
 @Composable
-private fun CalendarSheetClassRow(record: CalendarClassRecord) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
+private fun HolidayControlsSection(
+    isHoliday: Boolean,
+    editability: HolidayEditability,
+    onMarkHoliday: () -> Unit,
+    onRemoveHoliday: () -> Unit,
+) {
+    when (editability) {
+        HolidayEditability.ALLOWED -> {
+            if (isHoliday) {
+                OutlinedButton(
+                    onClick = onRemoveHoliday,
+                    modifier =
+                        Modifier
+                            .heightIn(min = MIN_TOUCH_HEIGHT)
+                            .testTag(TEST_TAG_CALENDAR_REMOVE_HOLIDAY_BUTTON),
+                ) {
+                    Text(text = stringResource(R.string.calendar_remove_holiday_button))
+                }
+            } else {
+                OutlinedButton(
+                    onClick = onMarkHoliday,
+                    modifier =
+                        Modifier
+                            .heightIn(min = MIN_TOUCH_HEIGHT)
+                            .testTag(TEST_TAG_CALENDAR_MARK_HOLIDAY_BUTTON),
+                ) {
+                    Text(text = stringResource(R.string.calendar_mark_holiday_button))
+                }
+            }
+        }
+        HolidayEditability.LOCKED_ANSWERED -> {
             Text(
-                text = record.subjectName,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                text = TimeFormatter.formatRange12Hour(record.timeRange),
-                style = MaterialTheme.typography.bodyMedium,
+                text = stringResource(R.string.calendar_holiday_locked_answered),
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag(TEST_TAG_CALENDAR_HOLIDAY_LOCKED_MESSAGE),
             )
         }
-        Text(
-            text = calendarResultLabel(record.answer),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
-        )
+        HolidayEditability.LOCKED_PAST -> Unit
+    }
+}
+
+@Composable
+private fun CalendarSheetClassRow(
+    record: CalendarClassRecord,
+    isInAnswerWindow: Boolean,
+    onAnswer: (Answer) -> Unit,
+) {
+    val canEdit = isInAnswerWindow && record.hasEnded && record.checkInId != null
+    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(CLASS_CARD_PADDING),
+            verticalArrangement = Arrangement.spacedBy(CLASS_CARD_INNER_GAP),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = record.subjectName,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = TimeFormatter.formatRange12Hour(record.timeRange),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (!canEdit) {
+                    Text(
+                        text =
+                            if (!record.hasEnded) {
+                                stringResource(R.string.calendar_result_not_started)
+                            } else {
+                                calendarResultLabel(record.answer)
+                            },
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                } else if (record.weight == WEIGHT_TWO) {
+                    Text(
+                        text = stringResource(R.string.slot_two_periods_badge),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+
+            if (canEdit) {
+                AnswerButtonsFlow(
+                    checkInId = requireNotNull(record.checkInId),
+                    weight = record.weight,
+                    onAnswer = onAnswer,
+                    selectedAnswer = record.answer,
+                )
+            }
+        }
     }
 }
 

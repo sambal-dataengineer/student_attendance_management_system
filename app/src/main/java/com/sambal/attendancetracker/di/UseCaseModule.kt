@@ -11,7 +11,6 @@ import com.sambal.attendancetracker.domain.usecase.CalculateWhatIf
 import com.sambal.attendancetracker.domain.usecase.ChangeAnswer
 import com.sambal.attendancetracker.domain.usecase.EnsureCheckIns
 import com.sambal.attendancetracker.domain.usecase.NextClassEnd
-import com.sambal.attendancetracker.domain.usecase.ObserveCheckInHistory
 import com.sambal.attendancetracker.domain.usecase.ObservePendingCheckIns
 import com.sambal.attendancetracker.domain.usecase.ObservePortalSubjects
 import com.sambal.attendancetracker.domain.usecase.ObserveStats
@@ -101,10 +100,6 @@ object UseCaseModule {
     @Provides
     fun provideObservePendingCheckIns(checkInRepository: CheckInRepository): ObservePendingCheckIns =
         ObservePendingCheckIns(checkInRepository = checkInRepository)
-
-    @Provides
-    fun provideObserveCheckInHistory(checkInRepository: CheckInRepository): ObserveCheckInHistory =
-        ObserveCheckInHistory(checkInRepository = checkInRepository)
 
     @Provides
     fun provideObserveStats(

@@ -43,6 +43,7 @@ import com.sambal.attendancetracker.domain.model.SetupState
 import com.sambal.attendancetracker.domain.schedule.AppTime
 import com.sambal.attendancetracker.domain.usecase.AnswerCheckIn
 import com.sambal.attendancetracker.domain.usecase.CalculateWhatIf
+import com.sambal.attendancetracker.domain.usecase.ChangeAnswer
 import com.sambal.attendancetracker.domain.usecase.EnsureCheckIns
 import com.sambal.attendancetracker.domain.usecase.MarkHoliday
 import com.sambal.attendancetracker.domain.usecase.ObserveCalendarBounds
@@ -433,6 +434,9 @@ class DemoPortalInstrumentedTest {
                 holidayRepository = holidayRepository,
                 checkInRepository = checkInRepository,
             )
+        val answerCheckIn = AnswerCheckIn(fixtureClock, checkInRepository, holidayRepository)
+        val changeAnswer = ChangeAnswer(fixtureClock, checkInRepository, holidayRepository)
+        val undoLastAnswer = UndoLastAnswer(fixtureClock, checkInRepository)
         val markHoliday = MarkHoliday(fixtureClock, holidayRepository, {}, {})
         val removeHoliday = RemoveHoliday(fixtureClock, holidayRepository, ensureCheckIns, checkInRepository, {})
         val todayViewModel =
@@ -445,10 +449,8 @@ class DemoPortalInstrumentedTest {
                 holidayRepository = holidayRepository,
                 settingsRepository = settingsRepository,
                 ensureCheckIns = ensureCheckIns,
-                answerCheckIn = AnswerCheckIn(fixtureClock, checkInRepository, holidayRepository),
-                undoLastAnswer = UndoLastAnswer(fixtureClock, checkInRepository),
-                markHoliday = markHoliday,
-                removeHoliday = removeHoliday,
+                answerCheckIn = answerCheckIn,
+                undoLastAnswer = undoLastAnswer,
                 observePendingCheckIns = ObservePendingCheckIns(checkInRepository),
                 notificationCanceller = {},
                 alarmScheduler = {},
@@ -485,6 +487,13 @@ class DemoPortalInstrumentedTest {
                         checkInRepository = checkInRepository,
                         holidayRepository = holidayRepository,
                     ),
+                ensureCheckIns = ensureCheckIns,
+                answerCheckIn = answerCheckIn,
+                changeAnswer = changeAnswer,
+                undoLastAnswer = undoLastAnswer,
+                markHoliday = markHoliday,
+                removeHoliday = removeHoliday,
+                notificationCanceller = {},
             )
 
         val onboardingViewModels = mutableMapOf<String, OnboardingViewModel>()
@@ -524,10 +533,8 @@ class DemoPortalInstrumentedTest {
                             }
                         }
                     },
-                    todayTabContent = { openPending, openHistory, openCalendar ->
+                    todayTabContent = { openCalendar ->
                         TodayRoute(
-                            onOpenPending = openPending,
-                            onOpenHistory = openHistory,
                             onOpenCalendar = openCalendar,
                             areNotificationsEnabled = { true },
                             viewModel = todayViewModel,

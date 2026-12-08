@@ -25,8 +25,6 @@ object AppRoutes {
     const val TAB_STATS = "tab/stats"
     const val TAB_SETTINGS = "tab/settings"
 
-    const val CHECKIN_PENDING = "checkin/pending"
-    const val CHECKIN_HISTORY = "checkin/history"
     const val CHECKIN_CALENDAR = "checkin/calendar"
     const val STATS_UPDATE = "stats/update"
     const val ARG_FROM_ONBOARDING = "fromOnboarding"

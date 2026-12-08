@@ -37,10 +37,8 @@ import com.sambal.attendancetracker.domain.schedule.AppTime
 import com.sambal.attendancetracker.domain.usecase.AnswerCheckIn
 import com.sambal.attendancetracker.domain.usecase.CalculateWhatIf
 import com.sambal.attendancetracker.domain.usecase.EnsureCheckIns
-import com.sambal.attendancetracker.domain.usecase.MarkHoliday
 import com.sambal.attendancetracker.domain.usecase.ObservePendingCheckIns
 import com.sambal.attendancetracker.domain.usecase.ObserveStats
-import com.sambal.attendancetracker.domain.usecase.RemoveHoliday
 import com.sambal.attendancetracker.domain.usecase.UndoLastAnswer
 import com.sambal.attendancetracker.presentation.components.TEST_TAG_CUSTOM_PERIOD_INPUT
 import com.sambal.attendancetracker.presentation.navigation.AppRootViewModel
@@ -308,21 +306,6 @@ class OnboardingAndSettingsUiTest {
                 ensureCheckIns = ensureCheckIns,
                 answerCheckIn = AnswerCheckIn(fixedClock, checkInRepository, holidayRepository),
                 undoLastAnswer = UndoLastAnswer(fixedClock, checkInRepository),
-                markHoliday =
-                    MarkHoliday(
-                        clock = fixedClock,
-                        holidayRepository = holidayRepository,
-                        notificationCanceller = {},
-                        alarmScheduler = {},
-                    ),
-                removeHoliday =
-                    RemoveHoliday(
-                        clock = fixedClock,
-                        holidayRepository = holidayRepository,
-                        ensureCheckIns = ensureCheckIns,
-                        checkInRepository = checkInRepository,
-                        alarmScheduler = {},
-                    ),
                 observePendingCheckIns = ObservePendingCheckIns(checkInRepository),
                 notificationCanceller = {},
                 alarmScheduler = {},
@@ -357,10 +340,8 @@ class OnboardingAndSettingsUiTest {
                     rootViewModel = rootViewModel,
                     onboardingViewModelProvider = { _, _ -> onboardingViewModel },
                     onboardingTimetableViewModelProvider = { _, _ -> timetableSetupViewModel },
-                    todayTabContent = { openPending, openHistory, openCalendar ->
+                    todayTabContent = { openCalendar ->
                         TodayRoute(
-                            onOpenPending = openPending,
-                            onOpenHistory = openHistory,
                             onOpenCalendar = openCalendar,
                             areNotificationsEnabled = areNotificationsEnabled,
                             viewModel = todayViewModel,

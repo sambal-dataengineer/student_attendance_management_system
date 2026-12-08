@@ -95,8 +95,10 @@ fun HolidaysRoute(
                             resources.getString(R.string.holiday_marked_feedback, dateLabel)
                         }
                     }
-                    HolidaysEvent.ShowOutOfRange ->
-                        resources.getString(R.string.holiday_out_of_range)
+                    HolidaysEvent.ShowLockedPast ->
+                        resources.getString(R.string.holiday_locked_past)
+                    HolidaysEvent.ShowLockedAnswered ->
+                        resources.getString(R.string.holiday_locked_answered)
                     is HolidaysEvent.ShowRemoved ->
                         resources.getString(
                             R.string.holiday_removed_feedback,
@@ -189,7 +191,7 @@ fun HolidaysScreen(
 
     if (showDatePicker) {
         HolidayDatePickerDialog(
-            initialDate = state.today,
+            initialDate = state.minSelectableDate,
             minDate = state.minSelectableDate,
             maxDate = state.maxSelectableDate,
             onDismiss = { showDatePicker = false },
@@ -300,7 +302,7 @@ private fun HolidaysListContent(
             items(pastHolidays, key = { it.id }) { holiday ->
                 HolidayCardRow(
                     holiday = holiday,
-                    onRemove = { onRequestRemove(holiday.holidayDate) },
+                    onRemove = null,
                 )
             }
         }
@@ -310,7 +312,7 @@ private fun HolidaysListContent(
 @Composable
 private fun HolidayCardRow(
     holiday: Holiday,
-    onRemove: () -> Unit,
+    onRemove: (() -> Unit)?,
 ) {
     ElevatedCard(
         modifier =
@@ -341,17 +343,19 @@ private fun HolidayCardRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            IconButton(
-                onClick = onRemove,
-                modifier =
-                    Modifier
-                        .heightIn(min = MIN_TOUCH_HEIGHT)
-                        .testTag(holidayRemoveTag(holiday.holidayDate)),
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_delete),
-                    contentDescription = stringResource(R.string.holidays_remove_cd),
-                )
+            if (onRemove != null) {
+                IconButton(
+                    onClick = onRemove,
+                    modifier =
+                        Modifier
+                            .heightIn(min = MIN_TOUCH_HEIGHT)
+                            .testTag(holidayRemoveTag(holiday.holidayDate)),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_delete),
+                        contentDescription = stringResource(R.string.holidays_remove_cd),
+                    )
+                }
             }
         }
     }

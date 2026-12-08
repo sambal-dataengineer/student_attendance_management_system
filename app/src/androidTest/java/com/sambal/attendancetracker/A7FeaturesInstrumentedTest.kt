@@ -67,6 +67,7 @@ import com.sambal.attendancetracker.domain.usecase.AnswerCheckInResult
 import com.sambal.attendancetracker.domain.usecase.BuildAttendanceRecordsCsv
 import com.sambal.attendancetracker.domain.usecase.BuildSubjectSummaryCsv
 import com.sambal.attendancetracker.domain.usecase.CalculateWhatIf
+import com.sambal.attendancetracker.domain.usecase.ChangeAnswer
 import com.sambal.attendancetracker.domain.usecase.EnsureCheckIns
 import com.sambal.attendancetracker.domain.usecase.MarkHoliday
 import com.sambal.attendancetracker.domain.usecase.ObserveCalendarBounds
@@ -80,12 +81,14 @@ import com.sambal.attendancetracker.domain.usecase.UndoLastAnswer
 import com.sambal.attendancetracker.domain.usecase.UpdateSubjectFromPortal
 import com.sambal.attendancetracker.presentation.checkin.HistoryCalendarRoute
 import com.sambal.attendancetracker.presentation.checkin.HistoryCalendarViewModel
-import com.sambal.attendancetracker.presentation.checkin.PendingRoute
-import com.sambal.attendancetracker.presentation.checkin.PendingViewModel
 import com.sambal.attendancetracker.presentation.checkin.TEST_TAG_CALENDAR_DAY_SHEET
+import com.sambal.attendancetracker.presentation.checkin.TEST_TAG_CALENDAR_HOLIDAY_LOCKED_MESSAGE
+import com.sambal.attendancetracker.presentation.checkin.TEST_TAG_CALENDAR_MARK_HOLIDAY_BUTTON
 import com.sambal.attendancetracker.presentation.checkin.TEST_TAG_CALENDAR_NEXT_MONTH
 import com.sambal.attendancetracker.presentation.checkin.TEST_TAG_CALENDAR_PREV_MONTH
+import com.sambal.attendancetracker.presentation.checkin.TEST_TAG_CALENDAR_REMOVE_HOLIDAY_BUTTON
 import com.sambal.attendancetracker.presentation.checkin.TEST_TAG_CALENDAR_SCREEN
+import com.sambal.attendancetracker.presentation.checkin.TEST_TAG_CALENDAR_SHEET_LOCKED_NOTE
 import com.sambal.attendancetracker.presentation.checkin.calendarDayCellTag
 import com.sambal.attendancetracker.presentation.components.answerButtonTag
 import com.sambal.attendancetracker.presentation.components.formatFullDisplay
@@ -138,15 +141,9 @@ import com.sambal.attendancetracker.presentation.timetable.TimetableScreen
 import com.sambal.attendancetracker.presentation.timetable.TimetableUiState
 import com.sambal.attendancetracker.presentation.timetable.TimetableViewModel
 import com.sambal.attendancetracker.presentation.timetable.timetableDayTabTag
-import com.sambal.attendancetracker.presentation.today.TEST_TAG_TODAY_BANNER_REMOVE_HOLIDAY
 import com.sambal.attendancetracker.presentation.today.TEST_TAG_TODAY_CALENDAR_BUTTON
+import com.sambal.attendancetracker.presentation.today.TEST_TAG_TODAY_CALENDAR_DOT
 import com.sambal.attendancetracker.presentation.today.TEST_TAG_TODAY_HOLIDAY_BANNER
-import com.sambal.attendancetracker.presentation.today.TEST_TAG_TODAY_HOLIDAY_BUTTON
-import com.sambal.attendancetracker.presentation.today.TEST_TAG_TODAY_HOLIDAY_TODAY
-import com.sambal.attendancetracker.presentation.today.TEST_TAG_TODAY_HOLIDAY_TOMORROW
-import com.sambal.attendancetracker.presentation.today.TEST_TAG_TODAY_PENDING_BUTTON
-import com.sambal.attendancetracker.presentation.today.TEST_TAG_TODAY_REMOVE_HOLIDAY_CANCEL
-import com.sambal.attendancetracker.presentation.today.TEST_TAG_TODAY_REMOVE_HOLIDAY_CONFIRM
 import com.sambal.attendancetracker.presentation.today.TodayRoute
 import com.sambal.attendancetracker.presentation.today.TodayViewModel
 import dagger.hilt.android.EntryPointAccessors
@@ -591,8 +588,9 @@ class A7FeaturesInstrumentedTest {
     }
 
     @Test
-    fun todayHolidayMenu_andSettingsSemesterAndHolidaysScreens_workEndToEnd() {
+    fun todayTopBar_andSettingsSemesterAndHolidaysScreens_workEndToEnd() {
         val today = mondayClock.currentAppDate()
+        val pastHoliday = today.minusDays(2)
         val checkInId =
             runBlocking {
                 val sem = semesterRepository.getOrCreateCurrentSemester()
@@ -603,6 +601,7 @@ class A7FeaturesInstrumentedTest {
                     timeRange = TimeRange(LocalTime.of(9, 0), LocalTime.of(9, 50)),
                     weight = 1,
                 )
+                holidayRepository.addHoliday(pastHoliday)
                 settingsRepository.updateSetupProgress(SetupState.ACTIVE, AppTime.MONDAY)
                 EnsureCheckIns(
                     clock = mondayClock,
@@ -622,22 +621,47 @@ class A7FeaturesInstrumentedTest {
 
         launchAppRoot()
 
-        // Mark today as holiday from Today top bar menu.
-        waitForTag(TEST_TAG_TODAY_HOLIDAY_BUTTON).performClick()
-        waitForTag(TEST_TAG_TODAY_HOLIDAY_TODAY).performClick()
+        // Today top bar has ONLY the Calendar icon (with unanswered dot) and no obsolete icons.
+        waitForTag(TEST_TAG_TODAY_CALENDAR_BUTTON).assertIsDisplayed()
+        composeRule
+            .onNodeWithTag(TEST_TAG_TODAY_CALENDAR_DOT, useUnmergedTree = true)
+            .assertIsDisplayed()
+        composeRule
+            .onNodeWithContentDescription(context.getString(R.string.today_action_calendar_unanswered_cd))
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("today_holiday_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("today_pending_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("today_history_button").assertDoesNotExist()
 
-        waitForText(context.getString(R.string.today_holiday_banner)).assertIsDisplayed()
-        composeRule.onNodeWithTag(answerButtonTag(checkInId, Answer.ATTENDED)).assertDoesNotExist()
+        // Mark today as holiday from Calendar day sheet.
+        waitForTag(TEST_TAG_TODAY_CALENDAR_BUTTON).performClick()
+        waitForTag(TEST_TAG_CALENDAR_SCREEN).assertIsDisplayed()
+        waitForTag(calendarDayCellTag(today)).performClick()
+        waitForTag(TEST_TAG_CALENDAR_DAY_SHEET).assertIsDisplayed()
+        waitForTag(TEST_TAG_CALENDAR_MARK_HOLIDAY_BUTTON).performClick()
+
         val expectedMarked =
             context.getString(
                 R.string.holiday_marked_feedback,
                 today.formatShortDisplay(),
             )
         waitForText(expectedMarked).assertIsDisplayed()
+        dismissCalendarDaySheet()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.onboarding_back_cd)).performClick()
 
-        // Navigate to Settings -> Holidays and verify today appears in Upcoming and can be removed.
+        // Today shows info-only holiday banner (no remove button) and hides answer buttons & dot.
+        waitForTag(TEST_TAG_TODAY_HOLIDAY_BANNER).assertIsDisplayed()
+        waitForText(context.getString(R.string.today_holiday_banner)).assertIsDisplayed()
+        composeRule.onNodeWithTag(answerButtonTag(checkInId, Answer.ATTENDED)).assertDoesNotExist()
+        composeRule.onNodeWithTag(TEST_TAG_TODAY_CALENDAR_DOT, useUnmergedTree = true).assertDoesNotExist()
+
+        // Navigate to Settings -> Holidays: past holiday has no delete button, today can be removed.
         waitForTab(context.getString(R.string.tab_settings)).performClick()
         waitForTag(TEST_TAG_SETTINGS_HOLIDAYS).performScrollTo().performClick()
+
+        waitForText(context.getString(R.string.holidays_section_past)).assertIsDisplayed()
+        waitForTag(TEST_TAG_HOLIDAYS_LIST).performScrollToNode(hasTestTag(holidayRowTag(pastHoliday)))
+        composeRule.onNodeWithTag(holidayRemoveTag(pastHoliday)).assertDoesNotExist()
 
         waitForText(context.getString(R.string.holidays_section_upcoming)).assertIsDisplayed()
         waitForTag(TEST_TAG_HOLIDAYS_LIST).performScrollToNode(hasTestTag(holidayRowTag(today)))
@@ -671,23 +695,15 @@ class A7FeaturesInstrumentedTest {
     }
 
     @Test
-    fun todayHolidayBannerRemove_andUndoSnackbar_preserveStatsAndEarlierAnswers() {
+    fun calendarTodayHolidayMarkAndRemove_e22_preserveStatsAndCancelNotification() {
         val today = mondayClock.currentAppDate()
         val tomorrow = today.plusDays(1)
         val createdEarlier = today.atTime(7, 0).atZone(AppTime.ZONE_ID).toInstant()
-        lateinit var answeredCheckInId: String
         lateinit var awaitingCheckInId: String
 
         runBlocking {
             val sem = semesterRepository.getOrCreateCurrentSemester()
             val maths = subjectRepository.createSubject(sem.id, "Maths", 4, 5).subject
-            val answeredSlot =
-                slotRepository.createSlot(
-                    subjectId = maths.id,
-                    weekday = today.appWeekday(),
-                    timeRange = TimeRange(LocalTime.of(8, 0), LocalTime.of(8, 50)),
-                    weight = 1,
-                )
             val awaitingSlot =
                 slotRepository.createSlot(
                     subjectId = maths.id,
@@ -717,18 +733,8 @@ class A7FeaturesInstrumentedTest {
             )(mondayClock.instant())
 
             val checkInsToday = checkInRepository.observeForDate(today).first()
-            val answeredCheckIn = checkInsToday.first { it.slotId == answeredSlot.id }
             val awaitingCheckIn = checkInsToday.first { it.slotId == awaitingSlot.id }
-            answeredCheckInId = answeredCheckIn.id
             awaitingCheckInId = awaitingCheckIn.id
-
-            val answerResult =
-                AnswerCheckIn(mondayClock, checkInRepository, holidayRepository)(
-                    checkInId = answeredCheckInId,
-                    answer = Answer.ATTENDED,
-                    now = mondayClock.instant().minusSeconds(1_800),
-                )
-            assertTrue(answerResult is AnswerCheckInResult.Recorded)
 
             val notified =
                 checkInRepository.updateStatus(
@@ -746,34 +752,38 @@ class A7FeaturesInstrumentedTest {
 
         launchAppRoot()
 
-        // Confirm Stats before marking holiday: 5/6 periods (4/5 opening + 1/1 answered earlier today).
-        val expectedRatio = context.getString(R.string.stats_periods_ratio, 5, 6)
+        // Confirm Stats before marking holiday: 4/5 periods opening balance.
+        val expectedRatio = context.getString(R.string.stats_periods_ratio, 4, 5)
         waitForTab(context.getString(R.string.tab_stats)).performClick()
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithText(expectedRatio).fetchSemanticsNodes().size == 2
         }
-        composeRule.onAllNodesWithText(expectedRatio)[0].assertIsDisplayed()
-        composeRule.onAllNodesWithText(expectedRatio)[1].assertIsDisplayed()
         waitForTab(context.getString(R.string.tab_today)).performClick()
+        composeRule.onNodeWithTag(TEST_TAG_TODAY_CALENDAR_DOT, useUnmergedTree = true).assertIsDisplayed()
 
-        // Mark tomorrow as holiday, then tap [Undo] on the snackbar and verify removal.
-        waitForTag(TEST_TAG_TODAY_HOLIDAY_BUTTON).performClick()
-        waitForTag(TEST_TAG_TODAY_HOLIDAY_TOMORROW).performClick()
-        waitForText(
-            context.getString(R.string.holiday_marked_feedback, tomorrow.formatShortDisplay()),
-        ).assertIsDisplayed()
-        waitForText(context.getString(R.string.action_undo_label)).performClick()
-        waitForText(context.getString(R.string.today_holiday_removed_feedback)).assertIsDisplayed()
+        // Open Calendar: mark & remove tomorrow (future holiday).
+        waitForTag(TEST_TAG_TODAY_CALENDAR_BUTTON).performClick()
+        waitForTag(TEST_TAG_CALENDAR_SCREEN).assertIsDisplayed()
+        waitForTag(calendarDayCellTag(tomorrow)).performClick()
+        waitForTag(TEST_TAG_CALENDAR_MARK_HOLIDAY_BUTTON).performClick()
+        waitForText(context.getString(R.string.holiday_marked_feedback, tomorrow.formatShortDisplay()))
+            .assertIsDisplayed()
+        waitForTag(TEST_TAG_CALENDAR_REMOVE_HOLIDAY_BUTTON).performClick()
+        waitForText(context.getString(R.string.holiday_removed_feedback, tomorrow.formatShortDisplay()))
+            .assertIsDisplayed()
         runBlocking {
-            assertFalse("Undoing mark tomorrow must remove tomorrow's holiday", holidayRepository.isHoliday(tomorrow))
+            assertFalse(holidayRepository.isHoliday(tomorrow))
         }
+        dismissCalendarDaySheet()
 
-        // Mark today as holiday: live notification disappears, banner appears, answered class stays answered.
-        waitForTag(TEST_TAG_TODAY_HOLIDAY_BUTTON).performClick()
-        waitForTag(TEST_TAG_TODAY_HOLIDAY_TODAY).performClick()
-        waitForTag(TEST_TAG_TODAY_HOLIDAY_BANNER).assertIsDisplayed()
-        waitForTag(TEST_TAG_TODAY_BANNER_REMOVE_HOLIDAY).assertIsDisplayed()
-        composeRule.onNodeWithTag(answerButtonTag(awaitingCheckInId, Answer.ATTENDED)).assertDoesNotExist()
+        // Mark today as holiday from Calendar: live notification disappears, sheet shows Remove holiday.
+        waitForTag(calendarDayCellTag(today)).performClick()
+        waitForTag(TEST_TAG_CALENDAR_MARK_HOLIDAY_BUTTON).performClick()
+        waitForText(context.getString(R.string.holiday_marked_feedback, today.formatShortDisplay()))
+            .assertIsDisplayed()
+        waitForTag(TEST_TAG_CALENDAR_REMOVE_HOLIDAY_BUTTON).assertIsDisplayed()
+        dismissCalendarDaySheet()
+
         runBlocking {
             val notifId = NotificationHelper.notificationIdForCheckIn(awaitingCheckInId)
             assertTrue(
@@ -782,24 +792,26 @@ class A7FeaturesInstrumentedTest {
             )
         }
 
-        // Holiday menu reflects today's state ("Remove today's holiday"); cancelling dialog keeps banner.
-        waitForTag(TEST_TAG_TODAY_HOLIDAY_BUTTON).performClick()
-        waitForText(context.getString(R.string.today_holiday_remove_today)).assertIsDisplayed()
-        waitForTag(TEST_TAG_TODAY_HOLIDAY_TODAY).performClick()
-        waitForText(context.getString(R.string.today_holiday_remove_confirm_body)).assertIsDisplayed()
-        waitForTag(TEST_TAG_TODAY_REMOVE_HOLIDAY_CANCEL).performClick()
+        // Back to Today: info-only holiday banner shows, dot hidden.
+        composeRule.onNodeWithContentDescription(context.getString(R.string.onboarding_back_cd)).performClick()
         waitForTag(TEST_TAG_TODAY_HOLIDAY_BANNER).assertIsDisplayed()
+        composeRule.onNodeWithTag(TEST_TAG_TODAY_CALENDAR_DOT, useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithTag(answerButtonTag(awaitingCheckInId, Answer.ATTENDED)).assertDoesNotExist()
 
-        // Remove today's holiday via the banner's [Remove holiday] button and confirm.
-        waitForTag(TEST_TAG_TODAY_BANNER_REMOVE_HOLIDAY).performClick()
-        waitForText(context.getString(R.string.today_holiday_remove_confirm_body)).assertIsDisplayed()
-        waitForTag(TEST_TAG_TODAY_REMOVE_HOLIDAY_CONFIRM).performClick()
+        // Remove today's holiday from Calendar: E22 suppresses notification, reopens class inside window.
+        waitForTag(TEST_TAG_TODAY_CALENDAR_BUTTON).performClick()
+        waitForTag(calendarDayCellTag(today)).performClick()
+        waitForTag(TEST_TAG_CALENDAR_REMOVE_HOLIDAY_BUTTON).performClick()
+        waitForText(context.getString(R.string.holiday_removed_feedback, today.formatShortDisplay()))
+            .assertIsDisplayed()
+        waitForTag(answerButtonTag(awaitingCheckInId, Answer.ATTENDED)).assertIsDisplayed()
+        dismissCalendarDaySheet()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.onboarding_back_cd)).performClick()
 
-        waitForText(context.getString(R.string.today_holiday_removed_feedback)).assertIsDisplayed()
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithTag(TEST_TAG_TODAY_HOLIDAY_BANNER).fetchSemanticsNodes().isEmpty()
         }
-        composeRule.onNodeWithTag(TEST_TAG_TODAY_HOLIDAY_BANNER).assertDoesNotExist()
+        composeRule.onNodeWithTag(TEST_TAG_TODAY_CALENDAR_DOT, useUnmergedTree = true).assertIsDisplayed()
 
         runBlocking {
             assertTrue(
@@ -810,32 +822,16 @@ class A7FeaturesInstrumentedTest {
                 "No notification log entry may exist for reopened ended class",
                 notificationLogRepository.getForCheckIn(awaitingCheckInId).isEmpty(),
             )
-            val earlierAnswered = checkInRepository.getById(answeredCheckInId)!!
-            assertEquals(
-                "Removing holiday must not alter check-ins answered earlier that day",
-                Answer.ATTENDED,
-                earlierAnswered.answer,
-            )
-            assertEquals(1, earlierAnswered.attendedPeriods)
-
             val reopened = checkInRepository.getById(awaitingCheckInId)!!
             assertEquals(null, reopened.answer)
             assertTrue(reopened.notificationSuppressed)
         }
 
-        // Ended unanswered class goes to Pending; earlier answered class does not.
-        waitForTag(TEST_TAG_TODAY_PENDING_BUTTON).performClick()
-        waitForTag(answerButtonTag(awaitingCheckInId, Answer.ATTENDED)).assertIsDisplayed()
-        composeRule.onNodeWithTag(answerButtonTag(answeredCheckInId, Answer.ATTENDED)).assertDoesNotExist()
-        composeRule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-
-        // Stats remain identical to before marking (5/6 periods).
+        // Stats remain identical to before marking (4/5 periods).
         waitForTab(context.getString(R.string.tab_stats)).performClick()
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithText(expectedRatio).fetchSemanticsNodes().size == 2
         }
-        composeRule.onAllNodesWithText(expectedRatio)[0].assertIsDisplayed()
-        composeRule.onAllNodesWithText(expectedRatio)[1].assertIsDisplayed()
     }
 
     @Test
@@ -1069,6 +1065,7 @@ class A7FeaturesInstrumentedTest {
                 weight = 1,
             )
 
+            val nov28 = LocalDate.of(2026, 11, 28) // Before answer window starting Nov 30
             val dec4 = LocalDate.of(2026, 12, 4)
             val dec5 = LocalDate.of(2026, 12, 5)
             val dec3 = LocalDate.of(2026, 12, 3)
@@ -1079,13 +1076,27 @@ class A7FeaturesInstrumentedTest {
             val pastCheckIns =
                 listOf(
                     CheckIn(
+                        id = "cal-nov28-maths",
+                        slotId = mathsFridaySlot.id,
+                        subjectId = maths.subject.id,
+                        localDate = nov28,
+                        timeRange = TimeRange(LocalTime.of(9, 0), LocalTime.of(9, 50)),
+                        weight = 1,
+                        dueAt = nov28.atTime(9, 50).atZone(AppTime.ZONE_ID).toInstant(),
+                        status = CheckInStatus.NOTIFIED,
+                        answer = Answer.ATTENDED,
+                        attendedPeriods = 1,
+                        answeredAt = now,
+                        updatedAt = now,
+                    ),
+                    CheckIn(
                         id = "cal-dec4-maths",
                         slotId = mathsFridaySlot.id,
                         subjectId = maths.subject.id,
                         localDate = dec4,
                         timeRange = TimeRange(LocalTime.of(9, 0), LocalTime.of(9, 50)),
                         weight = 1,
-                        dueAt = now,
+                        dueAt = dec4.atTime(9, 50).atZone(AppTime.ZONE_ID).toInstant(),
                         status = CheckInStatus.NOTIFIED,
                         answer = Answer.ATTENDED,
                         attendedPeriods = 1,
@@ -1099,7 +1110,7 @@ class A7FeaturesInstrumentedTest {
                         localDate = dec4,
                         timeRange = TimeRange(LocalTime.of(11, 0), LocalTime.of(11, 50)),
                         weight = 1,
-                        dueAt = now,
+                        dueAt = dec4.atTime(11, 50).atZone(AppTime.ZONE_ID).toInstant(),
                         status = CheckInStatus.NOTIFIED,
                         answer = Answer.ATTENDED,
                         attendedPeriods = 1,
@@ -1113,7 +1124,7 @@ class A7FeaturesInstrumentedTest {
                         localDate = dec5,
                         timeRange = TimeRange(LocalTime.of(9, 0), LocalTime.of(9, 50)),
                         weight = 1,
-                        dueAt = now,
+                        dueAt = dec5.atTime(9, 50).atZone(AppTime.ZONE_ID).toInstant(),
                         status = CheckInStatus.NOTIFIED,
                         answer = Answer.ABSENT,
                         attendedPeriods = 0,
@@ -1127,7 +1138,7 @@ class A7FeaturesInstrumentedTest {
                         localDate = dec3,
                         timeRange = TimeRange(LocalTime.of(14, 0), LocalTime.of(15, 40)),
                         weight = 2,
-                        dueAt = now,
+                        dueAt = dec3.atTime(15, 40).atZone(AppTime.ZONE_ID).toInstant(),
                         status = CheckInStatus.NOTIFIED,
                         answer = Answer.PARTIAL,
                         attendedPeriods = 1,
@@ -1141,7 +1152,7 @@ class A7FeaturesInstrumentedTest {
                         localDate = dec2,
                         timeRange = TimeRange(LocalTime.of(10, 0), LocalTime.of(10, 50)),
                         weight = 1,
-                        dueAt = now,
+                        dueAt = dec2.atTime(10, 50).atZone(AppTime.ZONE_ID).toInstant(),
                         status = CheckInStatus.MISSED,
                         answer = null,
                         attendedPeriods = 0,
@@ -1184,15 +1195,35 @@ class A7FeaturesInstrumentedTest {
             .onNodeWithTag(calendarDayCellTag(LocalDate.of(2026, 12, 1)))
             .assertContentDescriptionEquals("1 December, Holiday")
 
-        // Tapping Dec 4 opens view-only sheet with original 9:00 AM Maths & deleted Chemistry rows.
+        // Tapping Dec 4 (inside window) preserves original 9:00 AM Maths & deleted Chemistry rows and shows answers.
         composeRule.onNodeWithTag(calendarDayCellTag(LocalDate.of(2026, 12, 4))).performClick()
         waitForTag(TEST_TAG_CALENDAR_DAY_SHEET).assertIsDisplayed()
         waitForText("Friday, 4 December 2026").assertIsDisplayed()
         waitForText("Maths").assertIsDisplayed()
         waitForText("9:00 AM \u2013 9:50 AM").assertIsDisplayed()
         waitForText("Chemistry").assertIsDisplayed()
-        composeRule.onNodeWithTag(answerButtonTag("cal-dec4-maths", Answer.ATTENDED)).assertDoesNotExist()
+        composeRule.onNodeWithTag(answerButtonTag("cal-dec4-maths", Answer.ATTENDED)).assertIsSelected()
+        composeRule.onNodeWithTag(TEST_TAG_CALENDAR_MARK_HOLIDAY_BUTTON).assertDoesNotExist()
         dismissCalendarDaySheet()
+
+        // Tapping unanswered Dec 2 (inside window): answer -> Green, change -> Red, Undo -> Grey, re-answer -> Green.
+        composeRule.onNodeWithTag(calendarDayCellTag(LocalDate.of(2026, 12, 2))).performClick()
+        waitForTag(TEST_TAG_CALENDAR_DAY_SHEET).assertIsDisplayed()
+        composeRule.onNodeWithTag(answerButtonTag("cal-dec2-maths", Answer.ATTENDED)).performClick()
+        waitForText(context.getString(R.string.action_undo_label)).assertIsDisplayed()
+        composeRule.onNodeWithTag(answerButtonTag("cal-dec2-maths", Answer.ABSENT)).performClick()
+        waitForText(context.getString(R.string.action_undo_label)).performClick()
+        composeRule.waitUntil(5_000) {
+            runCatching {
+                composeRule
+                    .onNodeWithTag(calendarDayCellTag(LocalDate.of(2026, 12, 2)))
+                    .assertContentDescriptionEquals("2 December, Not answered")
+            }.isSuccess
+        }
+        composeRule.onNodeWithTag(answerButtonTag("cal-dec2-maths", Answer.ATTENDED)).performClick()
+        dismissCalendarDaySheet()
+        waitForTag(calendarDayCellTag(LocalDate.of(2026, 12, 2)))
+            .assertContentDescriptionEquals("2 December, Attended all classes")
 
         // Tapping holiday Dec 1 shows Holiday and no class rows.
         composeRule.onNodeWithTag(calendarDayCellTag(LocalDate.of(2026, 12, 1))).performClick()
@@ -1206,19 +1237,94 @@ class A7FeaturesInstrumentedTest {
         waitForText(context.getString(R.string.calendar_sheet_no_classes)).assertIsDisplayed()
         dismissCalendarDaySheet()
 
-        // Month arrows stop at semester start (Nov 2026) and currentMonth + 1 (Jan 2027).
-        composeRule.onNodeWithTag(TEST_TAG_CALENDAR_NEXT_MONTH).performClick()
-        waitForText("January 2027").assertIsDisplayed()
-        composeRule.onNodeWithTag(TEST_TAG_CALENDAR_NEXT_MONTH).assertIsNotEnabled()
-        composeRule.onNodeWithTag(TEST_TAG_CALENDAR_PREV_MONTH).performClick()
-        waitForText("December 2026").assertIsDisplayed()
+        // Today (Dec 7) has an upcoming un-ended 2:00 PM class showing "Not started" and allows Mark holiday.
+        composeRule.onNodeWithTag(calendarDayCellTag(today)).performClick()
+        waitForTag(TEST_TAG_CALENDAR_DAY_SHEET).assertIsDisplayed()
+        waitForText(context.getString(R.string.calendar_result_not_started)).assertIsDisplayed()
+        waitForTag(TEST_TAG_CALENDAR_MARK_HOLIDAY_BUTTON).assertIsDisplayed()
+        dismissCalendarDaySheet()
+
+        // Month arrows stop at semester start (Nov 2026) and currentMonth + 6 (Jun 2027); Nov 28 is Locked.
         composeRule.onNodeWithTag(TEST_TAG_CALENDAR_PREV_MONTH).performClick()
         waitForText("November 2026").assertIsDisplayed()
         composeRule.onNodeWithTag(TEST_TAG_CALENDAR_PREV_MONTH).assertIsNotEnabled()
+        composeRule.onNodeWithTag(TEST_TAG_CALENDAR_PREV_MONTH).performClick()
+        waitForText("November 2026").assertIsDisplayed()
 
-        // Back button returns to Today.
+        waitForTag(calendarDayCellTag(LocalDate.of(2026, 11, 28))).performClick()
+        waitForTag(TEST_TAG_CALENDAR_DAY_SHEET).assertIsDisplayed()
+        waitForTag(TEST_TAG_CALENDAR_SHEET_LOCKED_NOTE).assertIsDisplayed()
+        composeRule.onNodeWithTag(answerButtonTag("cal-nov28-maths", Answer.ATTENDED)).assertDoesNotExist()
+        dismissCalendarDaySheet()
+
+        val forwardMonths =
+            listOf(
+                "December 2026",
+                "January 2027",
+                "February 2027",
+                "March 2027",
+                "April 2027",
+                "May 2027",
+                "June 2027",
+            )
+        for (monthTitle in forwardMonths) {
+            composeRule.onNodeWithTag(TEST_TAG_CALENDAR_NEXT_MONTH).performClick()
+            waitForText(monthTitle).assertIsDisplayed()
+        }
+        composeRule.onNodeWithTag(TEST_TAG_CALENDAR_NEXT_MONTH).assertIsNotEnabled()
+        composeRule.onNodeWithTag(TEST_TAG_CALENDAR_NEXT_MONTH).performClick()
+        waitForText("June 2027").assertIsDisplayed()
+
+        // Back button returns to Today with no unanswered classes left in window -> dot is gone.
         composeRule.onNodeWithContentDescription(context.getString(R.string.onboarding_back_cd)).performClick()
         waitForTag(TEST_TAG_TODAY_CALENDAR_BUTTON).assertIsDisplayed()
+        composeRule.onNodeWithTag(TEST_TAG_TODAY_CALENDAR_DOT, useUnmergedTree = true).assertDoesNotExist()
+        composeRule
+            .onNodeWithContentDescription(context.getString(R.string.today_action_calendar_cd))
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun calendarSheet_todayWithRealAnswer_locksHolidayControls() {
+        val today = mondayClock.currentAppDate()
+        runBlocking {
+            settingsRepository.updateSetupProgress(SetupState.ACTIVE, AppTime.MONDAY)
+            val sem = semesterRepository.getOrCreateCurrentSemester()
+            val maths = subjectRepository.createSubject(sem.id, "Maths").subject
+            val slot =
+                slotRepository.createSlot(
+                    subjectId = maths.id,
+                    weekday = today.appWeekday(),
+                    timeRange = TimeRange(LocalTime.of(9, 0), LocalTime.of(9, 50)),
+                    weight = 1,
+                )
+            checkInRepository.insertIdempotently(
+                CheckIn(
+                    id = "ci-today-answered",
+                    subjectId = maths.id,
+                    slotId = slot.id,
+                    localDate = today,
+                    timeRange = slot.timeRange,
+                    weight = 1,
+                    dueAt = today.atTime(9, 50).atZone(AppTime.ZONE_ID).toInstant(),
+                    status = CheckInStatus.NOTIFIED,
+                    answer = Answer.ATTENDED,
+                    attendedPeriods = 1,
+                    answeredAt = mondayClock.instant(),
+                    updatedAt = mondayClock.instant(),
+                ),
+            )
+        }
+
+        launchAppRoot()
+
+        waitForTag(TEST_TAG_TODAY_CALENDAR_BUTTON).performClick()
+        waitForTag(calendarDayCellTag(today)).performClick()
+        waitForTag(TEST_TAG_CALENDAR_DAY_SHEET).assertIsDisplayed()
+        waitForTag(TEST_TAG_CALENDAR_HOLIDAY_LOCKED_MESSAGE).assertIsDisplayed()
+        waitForText(context.getString(R.string.calendar_holiday_locked_answered)).assertIsDisplayed()
+        composeRule.onNodeWithTag(TEST_TAG_CALENDAR_MARK_HOLIDAY_BUTTON).assertDoesNotExist()
+        dismissCalendarDaySheet()
     }
 
     private fun dismissCalendarDaySheet() {
@@ -1280,6 +1386,7 @@ class A7FeaturesInstrumentedTest {
         val removeHoliday =
             RemoveHoliday(mondayClock, holidayRepository, ensureCheckIns, checkInRepository, {})
         val answerCheckIn = AnswerCheckIn(mondayClock, checkInRepository, holidayRepository)
+        val changeAnswer = ChangeAnswer(mondayClock, checkInRepository, holidayRepository)
         val undoLastAnswer = UndoLastAnswer(mondayClock, checkInRepository)
         val todayViewModel =
             TodayViewModel(
@@ -1293,21 +1400,9 @@ class A7FeaturesInstrumentedTest {
                 ensureCheckIns = ensureCheckIns,
                 answerCheckIn = answerCheckIn,
                 undoLastAnswer = undoLastAnswer,
-                markHoliday = markHoliday,
-                removeHoliday = removeHoliday,
                 observePendingCheckIns = ObservePendingCheckIns(checkInRepository),
                 notificationCanceller = notificationHelper,
                 alarmScheduler = {},
-            )
-        val pendingViewModel =
-            PendingViewModel(
-                clock = mondayClock,
-                semesterRepository = semesterRepository,
-                subjectRepository = subjectRepository,
-                observePendingCheckIns = ObservePendingCheckIns(checkInRepository),
-                answerCheckIn = answerCheckIn,
-                undoLastAnswer = undoLastAnswer,
-                notificationCanceller = notificationHelper,
             )
         val timetableViewModel =
             TimetableViewModel(
@@ -1342,7 +1437,14 @@ class A7FeaturesInstrumentedTest {
                 updateSubjectFromPortal = UpdateSubjectFromPortal(subjectRepository = subjectRepository),
             )
         val settingsViewModel = SettingsViewModel(settingsRepository)
-        val holidaysViewModel = HolidaysViewModel(mondayClock, holidayRepository, markHoliday, removeHoliday)
+        val holidaysViewModel =
+            HolidaysViewModel(
+                clock = mondayClock,
+                holidayRepository = holidayRepository,
+                checkInRepository = checkInRepository,
+                markHoliday = markHoliday,
+                removeHoliday = removeHoliday,
+            )
         val semesterViewModel =
             SemesterViewModel(
                 semesterRepository = semesterRepository,
@@ -1372,6 +1474,13 @@ class A7FeaturesInstrumentedTest {
                         checkInRepository = checkInRepository,
                         holidayRepository = holidayRepository,
                     ),
+                ensureCheckIns = ensureCheckIns,
+                answerCheckIn = answerCheckIn,
+                changeAnswer = changeAnswer,
+                undoLastAnswer = undoLastAnswer,
+                markHoliday = markHoliday,
+                removeHoliday = removeHoliday,
+                notificationCanceller = notificationHelper,
             )
 
         // Scope onboarding ViewModels per ONBOARDING_GRAPH backstack entry ID so recompositions never recreate them,
@@ -1413,10 +1522,8 @@ class A7FeaturesInstrumentedTest {
                             }
                         }
                     },
-                    todayTabContent = { openPending, openHistory, openCalendar ->
+                    todayTabContent = { openCalendar ->
                         TodayRoute(
-                            onOpenPending = openPending,
-                            onOpenHistory = openHistory,
                             onOpenCalendar = openCalendar,
                             areNotificationsEnabled = { true },
                             viewModel = todayViewModel,
@@ -1439,9 +1546,6 @@ class A7FeaturesInstrumentedTest {
                             areNotificationsEnabled = { true },
                             viewModel = settingsViewModel,
                         )
-                    },
-                    pendingScreenContent = { onBack ->
-                        PendingRoute(onNavigateBack = onBack, viewModel = pendingViewModel)
                     },
                     calendarScreenContent = { onBack ->
                         HistoryCalendarRoute(onNavigateBack = onBack, viewModel = historyCalendarViewModel)

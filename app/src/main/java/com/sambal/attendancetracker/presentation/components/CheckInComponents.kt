@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -15,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.sambal.attendancetracker.R
@@ -54,6 +56,7 @@ fun AnswerButtonsFlow(
     weight: Int,
     onAnswer: (Answer) -> Unit,
     modifier: Modifier = Modifier,
+    selectedAnswer: Answer? = null,
 ) {
     FlowRow(
         modifier = modifier.fillMaxWidth(),
@@ -62,7 +65,8 @@ fun AnswerButtonsFlow(
     ) {
         AnswerButton(
             label = stringResource(R.string.answer_button_attended),
-            primary = true,
+            primary = selectedAnswer == null,
+            selected = selectedAnswer == Answer.ATTENDED,
             onClick = { onAnswer(Answer.ATTENDED) },
             modifier = Modifier.testTag(answerButtonTag(checkInId, Answer.ATTENDED)),
         )
@@ -70,6 +74,7 @@ fun AnswerButtonsFlow(
             AnswerButton(
                 label = stringResource(R.string.answer_button_partial),
                 primary = false,
+                selected = selectedAnswer == Answer.PARTIAL,
                 onClick = { onAnswer(Answer.PARTIAL) },
                 modifier = Modifier.testTag(answerButtonTag(checkInId, Answer.PARTIAL)),
             )
@@ -77,18 +82,21 @@ fun AnswerButtonsFlow(
         AnswerButton(
             label = stringResource(R.string.answer_button_absent),
             primary = false,
+            selected = selectedAnswer == Answer.ABSENT,
             onClick = { onAnswer(Answer.ABSENT) },
             modifier = Modifier.testTag(answerButtonTag(checkInId, Answer.ABSENT)),
         )
         AnswerButton(
             label = stringResource(R.string.answer_button_bunked),
             primary = false,
+            selected = selectedAnswer == Answer.BUNKED,
             onClick = { onAnswer(Answer.BUNKED) },
             modifier = Modifier.testTag(answerButtonTag(checkInId, Answer.BUNKED)),
         )
         AnswerButton(
             label = stringResource(R.string.answer_button_cancelled),
             primary = false,
+            selected = selectedAnswer == Answer.CANCELLED,
             onClick = { onAnswer(Answer.CANCELLED) },
             modifier = Modifier.testTag(answerButtonTag(checkInId, Answer.CANCELLED)),
         )
@@ -99,6 +107,7 @@ fun AnswerButtonsFlow(
 private fun AnswerButton(
     label: String,
     primary: Boolean,
+    selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -107,21 +116,37 @@ private fun AnswerButton(
             horizontal = BUTTON_HORIZONTAL_PADDING,
             vertical = BUTTON_VERTICAL_PADDING,
         )
-    if (primary) {
-        FilledTonalButton(
-            onClick = onClick,
-            modifier = modifier.heightIn(min = MIN_TOUCH_HEIGHT),
-            contentPadding = padding,
-        ) {
-            Text(text = label, style = MaterialTheme.typography.labelLarge)
+    val buttonModifier =
+        modifier
+            .heightIn(min = MIN_TOUCH_HEIGHT)
+            .semantics { this.selected = selected }
+    when {
+        selected -> {
+            Button(
+                onClick = onClick,
+                modifier = buttonModifier,
+                contentPadding = padding,
+            ) {
+                Text(text = label, style = MaterialTheme.typography.labelLarge)
+            }
         }
-    } else {
-        OutlinedButton(
-            onClick = onClick,
-            modifier = modifier.heightIn(min = MIN_TOUCH_HEIGHT),
-            contentPadding = padding,
-        ) {
-            Text(text = label, style = MaterialTheme.typography.labelLarge)
+        primary -> {
+            FilledTonalButton(
+                onClick = onClick,
+                modifier = buttonModifier,
+                contentPadding = padding,
+            ) {
+                Text(text = label, style = MaterialTheme.typography.labelLarge)
+            }
+        }
+        else -> {
+            OutlinedButton(
+                onClick = onClick,
+                modifier = buttonModifier,
+                contentPadding = padding,
+            ) {
+                Text(text = label, style = MaterialTheme.typography.labelLarge)
+            }
         }
     }
 }
@@ -141,17 +166,6 @@ fun StatusEmojiIcon(
             },
     )
 }
-
-@Composable
-fun answerLabel(answer: Answer): String =
-    when (answer) {
-        Answer.ATTENDED -> stringResource(R.string.history_answer_attended)
-        Answer.PARTIAL -> stringResource(R.string.history_answer_partial)
-        Answer.ABSENT -> stringResource(R.string.history_answer_absent)
-        Answer.BUNKED -> stringResource(R.string.history_answer_bunked)
-        Answer.CANCELLED -> stringResource(R.string.history_answer_cancelled)
-        Answer.HOLIDAY -> stringResource(R.string.history_answer_holiday)
-    }
 
 @Composable
 fun checkInPromptText(

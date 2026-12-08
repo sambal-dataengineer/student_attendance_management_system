@@ -19,8 +19,9 @@ import java.time.LocalDate
 import java.util.UUID
 
 /**
- * Ensures check-in rows exist for ended class occurrences over the last 7 days.
- * Temporary in-app catch-up until Milestone A6 adds background WorkManager scheduling.
+ * Ensures check-in rows exist for ended class occurrences over the last 14 days
+ * (covering the full current-week + last-week answer window), skipping holidays and dates
+ * before the current semester started.
  */
 class EnsureCheckIns(
     private val clock: Clock,
@@ -62,7 +63,7 @@ class EnsureCheckIns(
             val today = now.atZone(AppTime.ZONE_ID).toLocalDate()
             for (daysAgo in 0L..LOOKBACK_DAYS) {
                 val date = today.minusDays(daysAgo)
-                if (date !in holidayDates) {
+                if (!date.isBefore(semester.startedOn) && date !in holidayDates) {
                     insertedCount += ensureDateCheckIns(date = date, now = now, activeSlots = activeSlots)
                 }
             }
@@ -112,7 +113,7 @@ class EnsureCheckIns(
     }
 
     companion object {
-        const val LOOKBACK_DAYS = 7L
+        const val LOOKBACK_DAYS = 14L
         const val LATE_THRESHOLD_MINUTES = 10L
         private const val SECONDS_PER_MINUTE = 60L
     }

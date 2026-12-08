@@ -78,8 +78,6 @@ fun MainShellScreen(
     openTodaySignal: Int = 0,
     onAddClass: (weekday: Int) -> Unit = {},
     onEditClass: (weekday: Int, slotId: String, focus: String) -> Unit = { _, _, _ -> },
-    onOpenPending: () -> Unit = {},
-    onOpenHistory: () -> Unit = {},
     onOpenCalendar: () -> Unit = {},
     onOpenUpdateStats: () -> Unit = {},
     onOpenReliableReminders: () -> Unit = {},
@@ -88,16 +86,8 @@ fun MainShellScreen(
     onOpenHolidays: () -> Unit = {},
     onOpenExportData: () -> Unit = {},
     onOpenDeleteData: () -> Unit = {},
-    todayTabContent: @Composable (
-        onOpenPending: () -> Unit,
-        onOpenHistory: () -> Unit,
-        onOpenCalendar: () -> Unit,
-    ) -> Unit = { openPending, openHistory, openCalendar ->
-        TodayRoute(
-            onOpenPending = openPending,
-            onOpenHistory = openHistory,
-            onOpenCalendar = openCalendar,
-        )
+    todayTabContent: @Composable (onOpenCalendar: () -> Unit) -> Unit = { openCalendar ->
+        TodayRoute(onOpenCalendar = openCalendar)
     },
     timetableTabContent: @Composable (
         onAddClass: (Int) -> Unit,
@@ -180,7 +170,7 @@ fun MainShellScreen(
                     .consumeWindowInsets(innerPadding),
         ) {
             composable(AppRoutes.TAB_TODAY) {
-                todayTabContent(onOpenPending, onOpenHistory, onOpenCalendar)
+                todayTabContent(onOpenCalendar)
             }
             composable(AppRoutes.TAB_TIMETABLE) {
                 timetableTabContent(onAddClass, onEditClass)
@@ -202,12 +192,11 @@ private fun MainShellScreenPreview() {
     AttendanceTrackerTheme {
         Surface {
             MainShellScreen(
-                todayTabContent = { _, _, _ ->
+                todayTabContent = { _ ->
                     TodayScreen(
                         state = TodayUiState(isLoaded = true),
                         snackbarHostState = androidx.compose.material3.SnackbarHostState(),
-                        onOpenPending = {},
-                        onOpenHistory = {},
+                        onOpenCalendar = {},
                         onAnswerCheckIn = { _, _ -> },
                     )
                 },

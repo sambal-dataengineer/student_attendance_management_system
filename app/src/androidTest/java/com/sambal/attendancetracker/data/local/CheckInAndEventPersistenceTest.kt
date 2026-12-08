@@ -482,22 +482,23 @@ class CheckInAndEventPersistenceTest {
         }
 
     @Test
-    fun e1_checkInOlderThanSevenDays_isNotPendingAndChangesNoCounts() =
+    fun e1_checkInBeforeAnswerWindow_isNotPendingAndChangesNoCounts() =
         runTest {
             val semester = semesterRepo.getOrCreateCurrentSemester()
             val subject = subjectRepo.createSubject(semester.id, "OS").subject
             val now = Instant.parse("2026-12-10T06:00:00Z")
+            // At 2026-12-10 (Thu), answerWindow starts Mon 2026-11-30; 2026-11-29 is outside the window.
             val oldCheckIn =
                 CheckIn(
                     id = UUID.randomUUID().toString(),
                     subjectId = subject.id,
                     slotId = null,
-                    localDate = LocalDate.of(2026, 12, 1),
+                    localDate = LocalDate.of(2026, 11, 29),
                     timeRange = TimeRange(LocalTime.of(9, 0), LocalTime.of(9, 50)),
                     weight = 1,
-                    dueAt = now.minusSeconds(8L * 86_400L),
+                    dueAt = now.minusSeconds(11L * 86_400L),
                     status = CheckInStatus.MISSED,
-                    updatedAt = now.minusSeconds(8L * 86_400L),
+                    updatedAt = now.minusSeconds(11L * 86_400L),
                 )
             assertTrue(checkInRepo.insertIdempotently(oldCheckIn))
 

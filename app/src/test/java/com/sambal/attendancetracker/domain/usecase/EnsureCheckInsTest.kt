@@ -225,19 +225,19 @@ class EnsureCheckInsTest {
         }
 
     @Test
-    fun ensureCheckIns_setsLateFlagWhenMoreThanTenMinutesAfterEnd_andRespectsSevenDayWindow() =
+    fun ensureCheckIns_setsLateFlagWhenMoreThanTenMinutesAfterEnd_andRespectsFourteenDayWindow() =
         runTest {
-            // Created 15 days before Dec 7 so lookback window boundary (8 days ago vs 7 days ago) is tested cleanly.
+            // Created 20 days before Dec 7 so lookback boundary (14 days ago vs 15 days ago) is tested cleanly.
             val createdWayBefore =
                 LocalDate
-                    .of(2026, 11, 20)
+                    .of(2026, 11, 17)
                     .atTime(8, 0)
                     .atZone(AppTime.ZONE_ID)
                     .toInstant()
             subjectRepository.flow.value = listOf(testSubject("s1", "Maths"))
             slotRepository.flow.value =
                 listOf(
-                    // Sunday slot: Dec 6 (1 day ago) AND Nov 29 (8 days ago -> outside 0..7 window)
+                    // Sunday slot: Nov 29 (8 days ago, included) AND Nov 22 (15 days ago -> outside 0..14 window)
                     testSlot(
                         id = "slot-sun",
                         subjectId = "s1",
@@ -247,7 +247,7 @@ class EnsureCheckInsTest {
                         weight = 1,
                         createdAt = createdWayBefore,
                     ),
-                    // Monday slot ending 9:50 AM: at 10:00:00 AM IST -> exactly 10m -> NOT late
+                    // Monday slot ending 9:50 AM: Nov 23 (14 days ago, included), Nov 30, Dec 7 (10m -> NOT late)
                     testSlot(
                         id = "slot-10m",
                         subjectId = "s1",
@@ -272,12 +272,47 @@ class EnsureCheckInsTest {
             ensureCheckIns(monday10AmIst)
 
             val rows = checkInRepository.checkInsFlow.value
-            // Nov 29 (8 days ago) must NOT exist. Dec 6 (Sunday) exists.
-            assertFalse(rows.any { it.localDate == LocalDate.of(2026, 11, 29) })
-            assertTrue(rows.any { it.localDate == LocalDate.of(2026, 12, 6) })
+            // Nov 22 (15 days ago) must NOT exist. Nov 23 (14 days ago) and Nov 29 (8 days ago) exist.
+            assertFalse(rows.any { it.localDate == LocalDate.of(2026, 11, 22) })
+            assertTrue(rows.any { it.localDate == LocalDate.of(2026, 11, 23) })
+            assertTrue(rows.any { it.localDate == LocalDate.of(2026, 11, 29) })
 
             val dec7Rows = rows.filter { it.localDate == LocalDate.of(2026, 12, 7) }.associateBy { it.slotId }
             assertFalse(dec7Rows.getValue("slot-10m").isLate)
             assertTrue(dec7Rows.getValue("slot-11m").isLate)
+        }
+
+    @Test
+    fun ensureCheckIns_skipsDatesBeforeSemesterStart() =
+        runTest {
+            val currentSem = semesterRepository.flow.value!!
+            semesterRepository.flow.value = currentSem.copy(startedOn = LocalDate.of(2026, 12, 1))
+            val createdWayBefore =
+                LocalDate
+                    .of(2026, 11, 15)
+                    .atTime(8, 0)
+                    .atZone(AppTime.ZONE_ID)
+                    .toInstant()
+            subjectRepository.flow.value = listOf(testSubject("s1", "Maths"))
+            slotRepository.flow.value =
+                listOf(
+                    testSlot(
+                        id = "slot-mon",
+                        subjectId = "s1",
+                        weekday = AppTime.MONDAY,
+                        start = LocalTime.of(9, 0),
+                        end = LocalTime.of(9, 50),
+                        weight = 1,
+                        createdAt = createdWayBefore,
+                    ),
+                )
+
+            ensureCheckIns(monday10AmIst)
+
+            // Nov 30 (before Dec 1 semester start) is skipped; Dec 7 is created.
+            assertEquals(
+                listOf(LocalDate.of(2026, 12, 7)),
+                checkInRepository.checkInsFlow.value.map { it.localDate },
+            )
         }
 }

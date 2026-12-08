@@ -38,16 +38,25 @@ data class CalendarMonthRange(
     fun canGoNext(month: YearMonth): Boolean = month.isBefore(endMonth)
 }
 
+private const val MONTH_WINDOW_RADIUS = 6L
+
 /**
- * Allowed calendar months run from the current semester's start month up to the month after [today].
+ * Allowed calendar months run from max(semester start month, current month - 6)
+ * up to current month + 6.
  */
 fun calendarMonthRange(
     semesterStartedOn: LocalDate?,
     today: LocalDate,
 ): CalendarMonthRange {
     val currentMonth = YearMonth.from(today)
-    val maxMonth = currentMonth.plusMonths(1)
-    val rawStartMonth = semesterStartedOn?.let(YearMonth::from) ?: currentMonth
-    val minMonth = if (rawStartMonth.isAfter(maxMonth)) maxMonth else rawStartMonth
-    return CalendarMonthRange(startMonth = minMonth, endMonth = maxMonth)
+    val minAllowed = currentMonth.minusMonths(MONTH_WINDOW_RADIUS)
+    val maxMonth = currentMonth.plusMonths(MONTH_WINDOW_RADIUS)
+    val startMonth =
+        if (semesterStartedOn != null) {
+            maxOf(YearMonth.from(semesterStartedOn), minAllowed)
+        } else {
+            currentMonth
+        }
+    val clampedStart = if (startMonth.isAfter(maxMonth)) maxMonth else startMonth
+    return CalendarMonthRange(startMonth = clampedStart, endMonth = maxMonth)
 }

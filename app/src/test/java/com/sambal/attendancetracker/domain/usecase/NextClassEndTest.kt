@@ -151,4 +151,40 @@ class NextClassEndTest {
                     .slot.id,
             )
         }
+
+    @Test
+    fun scansBeyondSevenDaysWhenContinuousHolidaysSpanMoreThanAWeek() =
+        runTest {
+            val today = LocalDate.of(2026, 12, 7)
+            for (offset in 0L..9L) {
+                holidayRepository.addHoliday(today.plusDays(offset))
+            }
+            subjectRepository.flow.value = listOf(testSubject("s1", "Maths"))
+            slotRepository.flow.value =
+                listOf(testSlot("mon-1", "s1", AppTime.MONDAY, LocalTime.of(9, 0), LocalTime.of(9, 50)))
+
+            val result = useCase()
+            assertNotNull(result)
+            val expectedDate = LocalDate.of(2026, 12, 21) // Dec 7 & Dec 14 are both holidays
+            assertEquals(expectedDate, result!!.occurrences.single().localDate)
+            assertEquals(
+                expectedDate.atTime(9, 50).atZone(AppTime.ZONE_ID).toInstant(),
+                result.endInstant,
+            )
+        }
+
+    @Test
+    fun skipsDatesBeforeSemesterStartDate() =
+        runTest {
+            val currentSem = semesterRepository.flow.value!!
+            semesterRepository.flow.value = currentSem.copy(startedOn = LocalDate.of(2026, 12, 10))
+            subjectRepository.flow.value = listOf(testSubject("s1", "Maths"))
+            slotRepository.flow.value =
+                listOf(testSlot("mon-1", "s1", AppTime.MONDAY, LocalTime.of(9, 0), LocalTime.of(9, 50)))
+
+            val result = useCase()
+            assertNotNull(result)
+            // Dec 7 is before Dec 10 semester start, so next alarm is Monday Dec 14.
+            assertEquals(LocalDate.of(2026, 12, 14), result!!.occurrences.single().localDate)
+        }
 }

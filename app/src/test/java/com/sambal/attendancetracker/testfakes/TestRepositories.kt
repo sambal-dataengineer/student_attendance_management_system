@@ -1,6 +1,8 @@
 package com.sambal.attendancetracker.testfakes
 
 import com.sambal.attendancetracker.domain.attendance.Contribution
+import com.sambal.attendancetracker.domain.calendar.HolidayEditability
+import com.sambal.attendancetracker.domain.calendar.canEditHoliday
 import com.sambal.attendancetracker.domain.model.Answer
 import com.sambal.attendancetracker.domain.model.AppSettings
 import com.sambal.attendancetracker.domain.model.AttendanceCount
@@ -20,11 +22,14 @@ import com.sambal.attendancetracker.domain.model.SubjectWithBalance
 import com.sambal.attendancetracker.domain.repository.AttendanceEventRepository
 import com.sambal.attendancetracker.domain.repository.CheckInRepository
 import com.sambal.attendancetracker.domain.repository.HolidayRepository
+import com.sambal.attendancetracker.domain.repository.MarkHolidayPersistenceResult
 import com.sambal.attendancetracker.domain.repository.NotificationLogRepository
+import com.sambal.attendancetracker.domain.repository.RemoveHolidayPersistenceResult
 import com.sambal.attendancetracker.domain.repository.SemesterRepository
 import com.sambal.attendancetracker.domain.repository.SettingsRepository
 import com.sambal.attendancetracker.domain.repository.SlotRepository
 import com.sambal.attendancetracker.domain.repository.SubjectRepository
+import com.sambal.attendancetracker.domain.schedule.AppTime
 import com.sambal.attendancetracker.domain.schedule.TimeRange
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -317,49 +322,72 @@ internal class FakeHolidayRepository(
     override suspend fun markHolidayDate(
         date: LocalDate,
         now: Instant,
-    ): com.sambal.attendancetracker.domain.repository.MarkHolidayPersistenceResult {
-        val existing = flow.value.firstOrNull { it.holidayDate == date }
-        val holiday =
-            existing ?: Holiday(UUID.randomUUID().toString(), date, now).also { created ->
-                flow.value = (flow.value + created).sortedBy { it.holidayDate }
-            }
-        val resolvedIds = mutableListOf<String>()
-        if (checkInRepository != null) {
-            val targets = checkInRepository.checkInsFlow.value.filter { it.localDate == date && it.answer == null }
-            for (target in targets) {
-                checkInRepository.answerCheckIn(
-                    checkInId = target.id,
-                    answer = Answer.HOLIDAY,
-                    source = EventSource.SYSTEM,
-                    answeredAt = now,
+    ): MarkHolidayPersistenceResult {
+        val today = now.atZone(AppTime.ZONE_ID).toLocalDate()
+        val hasAnswerOnDate =
+            checkInRepository?.checkInsFlow?.value?.any {
+                it.localDate == date && it.answer != null && it.answer != Answer.HOLIDAY
+            } ?: false
+        return when (canEditHoliday(date = date, today = today, hasAnswerOnDate = hasAnswerOnDate)) {
+            HolidayEditability.LOCKED_PAST -> MarkHolidayPersistenceResult.LockedPast
+            HolidayEditability.LOCKED_ANSWERED -> MarkHolidayPersistenceResult.LockedAnswered
+            HolidayEditability.ALLOWED -> {
+                val existing = flow.value.firstOrNull { it.holidayDate == date }
+                val holiday =
+                    existing ?: Holiday(UUID.randomUUID().toString(), date, now).also { created ->
+                        flow.value = (flow.value + created).sortedBy { it.holidayDate }
+                    }
+                val resolvedIds = mutableListOf<String>()
+                if (checkInRepository != null) {
+                    val targets =
+                        checkInRepository.checkInsFlow.value.filter { it.localDate == date && it.answer == null }
+                    for (target in targets) {
+                        checkInRepository.answerCheckIn(
+                            checkInId = target.id,
+                            answer = Answer.HOLIDAY,
+                            source = EventSource.SYSTEM,
+                            answeredAt = now,
+                        )
+                        resolvedIds.add(target.id)
+                    }
+                }
+                MarkHolidayPersistenceResult.Marked(
+                    holiday = holiday,
+                    newlyMarked = existing == null,
+                    resolvedCheckInIds = resolvedIds,
                 )
-                resolvedIds.add(target.id)
             }
         }
-        return com.sambal.attendancetracker.domain.repository.MarkHolidayPersistenceResult(
-            holiday = holiday,
-            newlyMarked = existing == null,
-            resolvedCheckInIds = resolvedIds,
-        )
     }
 
     override suspend fun removeHolidayDate(
         date: LocalDate,
         now: Instant,
-    ): Int {
-        removeHoliday(date)
-        var reopened = 0
-        if (checkInRepository != null) {
-            val targets =
-                checkInRepository.checkInsFlow.value.filter {
-                    it.localDate == date && it.answer == Answer.HOLIDAY
+    ): RemoveHolidayPersistenceResult {
+        val today = now.atZone(AppTime.ZONE_ID).toLocalDate()
+        val hasAnswerOnDate =
+            checkInRepository?.checkInsFlow?.value?.any {
+                it.localDate == date && it.answer != null && it.answer != Answer.HOLIDAY
+            } ?: false
+        return when (canEditHoliday(date = date, today = today, hasAnswerOnDate = hasAnswerOnDate)) {
+            HolidayEditability.LOCKED_PAST -> RemoveHolidayPersistenceResult.LockedPast
+            HolidayEditability.LOCKED_ANSWERED -> RemoveHolidayPersistenceResult.LockedAnswered
+            HolidayEditability.ALLOWED -> {
+                removeHoliday(date)
+                var reopened = 0
+                if (checkInRepository != null) {
+                    val targets =
+                        checkInRepository.checkInsFlow.value.filter {
+                            it.localDate == date && it.answer == Answer.HOLIDAY
+                        }
+                    for (target in targets) {
+                        checkInRepository.undoHolidaySilently(target.id, now)
+                        reopened++
+                    }
                 }
-            for (target in targets) {
-                checkInRepository.undoHolidaySilently(target.id, now)
-                reopened++
+                RemoveHolidayPersistenceResult.Removed(reopenedCount = reopened)
             }
         }
-        return reopened
     }
 }
 

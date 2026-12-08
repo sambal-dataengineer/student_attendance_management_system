@@ -6,11 +6,16 @@ import androidx.datastore.preferences.core.emptyPreferences
 import app.cash.turbine.test
 import com.sambal.attendancetracker.data.local.NotificationPreferencesStore
 import com.sambal.attendancetracker.domain.export.CsvWriter
+import com.sambal.attendancetracker.domain.model.Answer
 import com.sambal.attendancetracker.domain.model.AppSettings
+import com.sambal.attendancetracker.domain.model.CheckIn
+import com.sambal.attendancetracker.domain.model.CheckInStatus
 import com.sambal.attendancetracker.domain.model.OnboardingStep
 import com.sambal.attendancetracker.domain.model.SetupState
 import com.sambal.attendancetracker.domain.repository.OnboardingProgressStore
+import com.sambal.attendancetracker.domain.schedule.AppTime
 import com.sambal.attendancetracker.domain.schedule.CheckInNotificationCanceller
+import com.sambal.attendancetracker.domain.schedule.TimeRange
 import com.sambal.attendancetracker.domain.usecase.BuildAttendanceRecordsCsv
 import com.sambal.attendancetracker.domain.usecase.BuildSubjectSummaryCsv
 import com.sambal.attendancetracker.domain.usecase.EnsureCheckIns
@@ -52,6 +57,7 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SettingsSubScreensViewModelTest {
@@ -107,6 +113,7 @@ class SettingsSubScreensViewModelTest {
                 HolidaysViewModel(
                     clock = clock,
                     holidayRepository = holidayRepository,
+                    checkInRepository = checkInRepository,
                     markHoliday = MarkHoliday(clock, holidayRepository, {}, {}),
                     removeHoliday = RemoveHoliday(clock, holidayRepository, ensureCheckIns, checkInRepository) {},
                 )
@@ -146,6 +153,70 @@ class SettingsSubScreensViewModelTest {
                     viewModel.uiState.value.upcomingHolidays
                         .map { it.holidayDate },
                 )
+                cancelAndIgnoreRemainingEvents()
+            }
+            job.cancel()
+        }
+
+    @Test
+    fun holidaysViewModel_rejectsPastRemoval_andLocksTodayWhenAnswered() =
+        runTest(testDispatcher) {
+            val today = LocalDate.of(2026, 12, 8)
+            holidayRepository.addHoliday(today.minusDays(2))
+
+            val ensureCheckIns =
+                EnsureCheckIns(
+                    clock,
+                    settingsRepository,
+                    semesterRepository,
+                    subjectRepository,
+                    slotRepository,
+                    holidayRepository,
+                    checkInRepository,
+                )
+            val viewModel =
+                HolidaysViewModel(
+                    clock = clock,
+                    holidayRepository = holidayRepository,
+                    checkInRepository = checkInRepository,
+                    markHoliday = MarkHoliday(clock, holidayRepository, {}, {}),
+                    removeHoliday = RemoveHoliday(clock, holidayRepository, ensureCheckIns, checkInRepository) {},
+                )
+            val job = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect() }
+
+            viewModel.events.test {
+                advanceUntilIdle()
+                assertEquals(today, viewModel.uiState.value.minSelectableDate)
+
+                viewModel.onRequestRemove(today.minusDays(2))
+                advanceUntilIdle()
+                assertEquals(HolidaysEvent.ShowLockedPast, awaitItem())
+                assertNull(viewModel.uiState.value.confirmRemoveDate)
+
+                checkInRepository.checkInsFlow.value =
+                    listOf(
+                        CheckIn(
+                            id = "ci-today",
+                            subjectId = "s1",
+                            slotId = "sl-1",
+                            localDate = today,
+                            timeRange = TimeRange(LocalTime.of(9, 0), LocalTime.of(9, 50)),
+                            weight = 1,
+                            dueAt = today.atTime(9, 50).atZone(AppTime.ZONE_ID).toInstant(),
+                            status = CheckInStatus.NOTIFIED,
+                            answer = Answer.ATTENDED,
+                            attendedPeriods = 1,
+                            answeredAt = clock.instant(),
+                            updatedAt = clock.instant(),
+                        ),
+                    )
+                advanceUntilIdle()
+                assertTrue(viewModel.uiState.value.todayHasAnswers)
+                assertEquals(today.plusDays(1), viewModel.uiState.value.minSelectableDate)
+
+                viewModel.onAddHolidayDate(today)
+                advanceUntilIdle()
+                assertEquals(HolidaysEvent.ShowLockedAnswered, awaitItem())
                 cancelAndIgnoreRemainingEvents()
             }
             job.cancel()

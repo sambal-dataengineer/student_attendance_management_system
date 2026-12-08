@@ -3,8 +3,12 @@ package com.sambal.attendancetracker.domain.usecase
 import com.sambal.attendancetracker.domain.calendar.CalendarClassRecord
 import com.sambal.attendancetracker.domain.calendar.CalendarDayEvaluation
 import com.sambal.attendancetracker.domain.calendar.CalendarMonthRange
+import com.sambal.attendancetracker.domain.calendar.HolidayEditability
+import com.sambal.attendancetracker.domain.calendar.answerWindow
 import com.sambal.attendancetracker.domain.calendar.calendarMonthRange
+import com.sambal.attendancetracker.domain.calendar.canEditHoliday
 import com.sambal.attendancetracker.domain.calendar.evaluateCalendarDay
+import com.sambal.attendancetracker.domain.model.Answer
 import com.sambal.attendancetracker.domain.model.CheckIn
 import com.sambal.attendancetracker.domain.model.ClassSlot
 import com.sambal.attendancetracker.domain.model.SubjectWithBalance
@@ -13,6 +17,7 @@ import com.sambal.attendancetracker.domain.repository.HolidayRepository
 import com.sambal.attendancetracker.domain.repository.SemesterRepository
 import com.sambal.attendancetracker.domain.repository.SlotRepository
 import com.sambal.attendancetracker.domain.repository.SubjectRepository
+import com.sambal.attendancetracker.domain.schedule.AppTime
 import com.sambal.attendancetracker.domain.schedule.appWeekday
 import com.sambal.attendancetracker.domain.schedule.currentAppDate
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -22,6 +27,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import java.time.Clock
+import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -29,6 +35,9 @@ data class CalendarDayData(
     val date: LocalDate,
     val isToday: Boolean,
     val isHoliday: Boolean,
+    val holidayEditability: HolidayEditability = HolidayEditability.LOCKED_PAST,
+    val isInAnswerWindow: Boolean = false,
+    val isBeforeAnswerWindow: Boolean = false,
     val evaluation: CalendarDayEvaluation,
     val classes: List<CalendarClassRecord>,
 )
@@ -53,8 +62,8 @@ class ObserveCalendarBounds(
 
 /**
  * Loads only the requested [month] for the current semester.
- * Past dates rely exclusively on snapshotted [CheckIn] rows (same persistence source as History)
- * so later slot edits or deletions never rewrite historical days.
+ * Past dates rely exclusively on snapshotted [CheckIn] rows so later slot edits or deletions
+ * never rewrite historical days.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ObserveCalendarMonth(
@@ -90,10 +99,12 @@ class ObserveCalendarMonth(
                     ),
                     holidayRepository.observeAll(),
                 ) { allSubjects, activeSlots, monthCheckIns, holidays ->
-                    val today = clock.currentAppDate()
+                    val now = clock.instant()
+                    val today = now.atZone(AppTime.ZONE_ID).toLocalDate()
                     buildCalendarMonthData(
                         month = month,
                         today = today,
+                        now = now,
                         semesterStartedOn = semester.startedOn,
                         allSubjects = allSubjects,
                         activeSlots = activeSlots,
@@ -110,14 +121,18 @@ private fun buildEmptyMonthDays(
     month: YearMonth,
     today: LocalDate,
     holidayDates: Set<LocalDate>,
-): List<CalendarDayData> =
-    (1..month.lengthOfMonth()).map { dayOfMonth ->
+): List<CalendarDayData> {
+    val window = answerWindow(today)
+    return (1..month.lengthOfMonth()).map { dayOfMonth ->
         val date = month.atDay(dayOfMonth)
         val isHoliday = date in holidayDates
         CalendarDayData(
             date = date,
             isToday = date == today,
             isHoliday = isHoliday,
+            holidayEditability = canEditHoliday(date = date, today = today, hasAnswerOnDate = false),
+            isInAnswerWindow = date in window,
+            isBeforeAnswerWindow = date.isBefore(window.start),
             evaluation =
                 evaluateCalendarDay(
                     date = date,
@@ -128,10 +143,12 @@ private fun buildEmptyMonthDays(
             classes = emptyList(),
         )
     }
+}
 
 internal fun buildCalendarMonthData(
     month: YearMonth,
     today: LocalDate,
+    now: Instant,
     semesterStartedOn: LocalDate?,
     allSubjects: List<SubjectWithBalance>,
     activeSlots: List<ClassSlot>,
@@ -148,26 +165,39 @@ internal fun buildCalendarMonthData(
         activeSlots
             .filter { it.subjectId in activeSubjectNames }
             .groupBy { it.weekday }
+    val window = answerWindow(today)
 
     val days =
         (1..month.lengthOfMonth()).map { dayOfMonth ->
             val date = month.atDay(dayOfMonth)
             val isHoliday = date in holidayDates
+            val dateCheckIns = checkInsByDate[date].orEmpty()
             val classes =
                 classesForDate(
                     date = date,
                     today = today,
+                    now = now,
                     isHoliday = isHoliday,
                     semesterStartedOn = semesterStartedOn,
-                    dateCheckIns = checkInsByDate[date].orEmpty(),
+                    dateCheckIns = dateCheckIns,
                     weekdayActiveSlots = activeSlotsByWeekday[date.appWeekday()].orEmpty(),
                     allSubjectNames = allSubjectNames,
                     activeSubjectNames = activeSubjectNames,
                 )
+            val hasAnswerOnDate =
+                dateCheckIns.any { it.answer != null && it.answer != Answer.HOLIDAY }
             CalendarDayData(
                 date = date,
                 isToday = date == today,
                 isHoliday = isHoliday,
+                holidayEditability =
+                    canEditHoliday(
+                        date = date,
+                        today = today,
+                        hasAnswerOnDate = hasAnswerOnDate,
+                    ),
+                isInAnswerWindow = date in window,
+                isBeforeAnswerWindow = date.isBefore(window.start),
                 evaluation =
                     evaluateCalendarDay(
                         date = date,
@@ -190,6 +220,7 @@ internal fun buildCalendarMonthData(
 private fun classesForDate(
     date: LocalDate,
     today: LocalDate,
+    now: Instant,
     isHoliday: Boolean,
     semesterStartedOn: LocalDate?,
     dateCheckIns: List<CheckIn>,
@@ -202,11 +233,14 @@ private fun classesForDate(
     val checkInRecords =
         dateCheckIns.mapNotNull { checkIn ->
             val subjectName = allSubjectNames[checkIn.subjectId] ?: return@mapNotNull null
+            val endInstant = date.atTime(checkIn.timeRange.end).atZone(AppTime.ZONE_ID).toInstant()
             CalendarClassRecord(
+                checkInId = checkIn.id,
                 subjectName = subjectName,
                 timeRange = checkIn.timeRange,
                 weight = checkIn.weight,
                 answer = checkIn.answer,
+                hasEnded = date.isBefore(today) || !endInstant.isAfter(now),
             )
         }
 
@@ -221,11 +255,14 @@ private fun classesForDate(
                         .filter { it.id !in materializedSlotIds }
                         .mapNotNull { slot ->
                             val name = activeSubjectNames[slot.subjectId] ?: return@mapNotNull null
+                            val endInstant = date.atTime(slot.timeRange.end).atZone(AppTime.ZONE_ID).toInstant()
                             CalendarClassRecord(
+                                checkInId = null,
                                 subjectName = name,
                                 timeRange = slot.timeRange,
                                 weight = slot.weight,
                                 answer = null,
+                                hasEnded = !endInstant.isAfter(now),
                             )
                         }
                 checkInRecords + upcomingSlots
@@ -235,10 +272,12 @@ private fun classesForDate(
                 weekdayActiveSlots.mapNotNull { slot ->
                     val name = activeSubjectNames[slot.subjectId] ?: return@mapNotNull null
                     CalendarClassRecord(
+                        checkInId = null,
                         subjectName = name,
                         timeRange = slot.timeRange,
                         weight = slot.weight,
                         answer = null,
+                        hasEnded = false,
                     )
                 }
         }

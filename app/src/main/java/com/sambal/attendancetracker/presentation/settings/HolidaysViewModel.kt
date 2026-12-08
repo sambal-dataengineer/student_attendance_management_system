@@ -2,12 +2,15 @@ package com.sambal.attendancetracker.presentation.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.sambal.attendancetracker.domain.model.Answer
 import com.sambal.attendancetracker.domain.model.Holiday
+import com.sambal.attendancetracker.domain.repository.CheckInRepository
 import com.sambal.attendancetracker.domain.repository.HolidayRepository
 import com.sambal.attendancetracker.domain.schedule.currentAppDate
 import com.sambal.attendancetracker.domain.usecase.MarkHoliday
 import com.sambal.attendancetracker.domain.usecase.MarkHolidayResult
 import com.sambal.attendancetracker.domain.usecase.RemoveHoliday
+import com.sambal.attendancetracker.domain.usecase.RemoveHolidayResult
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -27,6 +30,7 @@ data class HolidaysUiState(
     val today: LocalDate = LocalDate.MIN,
     val minSelectableDate: LocalDate = LocalDate.MIN,
     val maxSelectableDate: LocalDate = LocalDate.MAX,
+    val todayHasAnswers: Boolean = false,
     val upcomingHolidays: List<Holiday> = emptyList(),
     val pastHolidays: List<Holiday> = emptyList(),
     val confirmRemoveDate: LocalDate? = null,
@@ -39,7 +43,9 @@ sealed interface HolidaysEvent {
         val alreadyMarked: Boolean,
     ) : HolidaysEvent
 
-    data object ShowOutOfRange : HolidaysEvent
+    data object ShowLockedPast : HolidaysEvent
+
+    data object ShowLockedAnswered : HolidaysEvent
 
     data class ShowRemoved(
         val date: LocalDate,
@@ -52,6 +58,7 @@ class HolidaysViewModel
     constructor(
         private val clock: Clock,
         holidayRepository: HolidayRepository,
+        checkInRepository: CheckInRepository,
         private val markHoliday: MarkHoliday,
         private val removeHoliday: RemoveHoliday,
     ) : ViewModel() {
@@ -60,26 +67,32 @@ class HolidaysViewModel
         private val eventsChannel = Channel<HolidaysEvent>(Channel.BUFFERED)
         val events: Flow<HolidaysEvent> = eventsChannel.receiveAsFlow()
 
+        private val today = clock.currentAppDate()
+
         val uiState: StateFlow<HolidaysUiState> =
             combine(
                 holidayRepository.observeAll(),
+                checkInRepository.observeForDate(today),
                 confirmRemoveDateFlow,
                 isWorkingFlow,
-            ) { holidays, confirmRemoveDate, isWorking ->
-                val today = clock.currentAppDate()
+            ) { holidays, todayCheckIns, confirmRemoveDate, isWorking ->
+                val currentToday = clock.currentAppDate()
+                val todayHasAnswers =
+                    todayCheckIns.any { it.answer != null && it.answer != Answer.HOLIDAY }
                 val upcoming =
                     holidays
-                        .filter { !it.holidayDate.isBefore(today) }
+                        .filter { !it.holidayDate.isBefore(currentToday) }
                         .sortedBy { it.holidayDate }
                 val past =
                     holidays
-                        .filter { it.holidayDate.isBefore(today) }
+                        .filter { it.holidayDate.isBefore(currentToday) }
                         .sortedByDescending { it.holidayDate }
                 HolidaysUiState(
                     isLoaded = true,
-                    today = today,
-                    minSelectableDate = today.minusDays(MarkHoliday.MAX_PAST_DAYS),
-                    maxSelectableDate = today.plusDays(MarkHoliday.MAX_FUTURE_DAYS),
+                    today = currentToday,
+                    minSelectableDate = if (todayHasAnswers) currentToday.plusDays(1) else currentToday,
+                    maxSelectableDate = LocalDate.of(currentToday.year + MAX_YEARS_AHEAD, DECEMBER, DECEMBER_END),
+                    todayHasAnswers = todayHasAnswers,
                     upcomingHolidays = upcoming,
                     pastHolidays = past,
                     confirmRemoveDate = confirmRemoveDate,
@@ -92,11 +105,11 @@ class HolidaysViewModel
             )
 
         private fun initialUiState(): HolidaysUiState {
-            val today = clock.currentAppDate()
+            val currentToday = clock.currentAppDate()
             return HolidaysUiState(
-                today = today,
-                minSelectableDate = today.minusDays(MarkHoliday.MAX_PAST_DAYS),
-                maxSelectableDate = today.plusDays(MarkHoliday.MAX_FUTURE_DAYS),
+                today = currentToday,
+                minSelectableDate = currentToday,
+                maxSelectableDate = LocalDate.of(currentToday.year + MAX_YEARS_AHEAD, DECEMBER, DECEMBER_END),
             )
         }
 
@@ -113,8 +126,10 @@ class HolidaysViewModel
                                     alreadyMarked = result.alreadyMarked,
                                 ),
                             )
-                        is MarkHolidayResult.OutOfRange ->
-                            eventsChannel.send(HolidaysEvent.ShowOutOfRange)
+                        MarkHolidayResult.LockedPast ->
+                            eventsChannel.send(HolidaysEvent.ShowLockedPast)
+                        MarkHolidayResult.LockedAnswered ->
+                            eventsChannel.send(HolidaysEvent.ShowLockedAnswered)
                     }
                 } finally {
                     isWorkingFlow.value = false
@@ -123,6 +138,12 @@ class HolidaysViewModel
         }
 
         fun onRequestRemove(date: LocalDate) {
+            if (date.isBefore(clock.currentAppDate())) {
+                viewModelScope.launch {
+                    eventsChannel.send(HolidaysEvent.ShowLockedPast)
+                }
+                return
+            }
             confirmRemoveDateFlow.value = date
         }
 
@@ -137,8 +158,14 @@ class HolidaysViewModel
             viewModelScope.launch {
                 isWorkingFlow.value = true
                 try {
-                    removeHoliday(date)
-                    eventsChannel.send(HolidaysEvent.ShowRemoved(date))
+                    when (removeHoliday(date)) {
+                        is RemoveHolidayResult.Removed ->
+                            eventsChannel.send(HolidaysEvent.ShowRemoved(date))
+                        RemoveHolidayResult.LockedPast ->
+                            eventsChannel.send(HolidaysEvent.ShowLockedPast)
+                        RemoveHolidayResult.LockedAnswered ->
+                            eventsChannel.send(HolidaysEvent.ShowLockedAnswered)
+                    }
                 } finally {
                     isWorkingFlow.value = false
                 }
@@ -147,5 +174,8 @@ class HolidaysViewModel
 
         private companion object {
             const val STOP_TIMEOUT_MS = 5_000L
+            const val MAX_YEARS_AHEAD = 2
+            const val DECEMBER = 12
+            const val DECEMBER_END = 31
         }
     }

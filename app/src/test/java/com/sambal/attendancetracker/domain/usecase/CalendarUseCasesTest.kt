@@ -1,6 +1,7 @@
 package com.sambal.attendancetracker.domain.usecase
 
 import com.sambal.attendancetracker.domain.calendar.DayStatus
+import com.sambal.attendancetracker.domain.calendar.HolidayEditability
 import com.sambal.attendancetracker.domain.model.Answer
 import com.sambal.attendancetracker.domain.model.CheckIn
 import com.sambal.attendancetracker.domain.model.CheckInStatus
@@ -89,7 +90,7 @@ class CalendarUseCasesTest {
 
             assertEquals(LocalDate.of(2026, 12, 9), today)
             assertEquals(YearMonth.of(2026, 12), range.startMonth)
-            assertEquals(YearMonth.of(2027, 1), range.endMonth)
+            assertEquals(YearMonth.of(2027, 6), range.endMonth)
         }
 
     @Test
@@ -111,11 +112,15 @@ class CalendarUseCasesTest {
             val monthData = observeMonth(YearMonth.of(2026, 12)).first()
             val byDate = monthData.days.associateBy { it.date }
 
-            // Dec 7 (past): uses snapshots sorted by start time, unaffected by deleted subject or slot edits.
+            // Dec 7 (past inside window): snapshots sorted by start time, unaffected by deleted subject or slot edits.
             val dec7 = byDate.getValue(LocalDate.of(2026, 12, 7))
             assertEquals(DayStatus.GREEN, dec7.evaluation.status)
             assertFalse(dec7.evaluation.hasUnanswered)
             assertEquals(listOf("Maths", "Old Lab"), dec7.classes.map { it.subjectName })
+            assertEquals(listOf("ci-past-2", "ci-past-1"), dec7.classes.map { it.checkInId })
+            assertTrue(dec7.isInAnswerWindow)
+            assertFalse(dec7.isBeforeAnswerWindow)
+            assertEquals(HolidayEditability.LOCKED_PAST, dec7.holidayEditability)
         }
 
     @Test
@@ -126,18 +131,24 @@ class CalendarUseCasesTest {
             val monthData = observeMonth(YearMonth.of(2026, 12)).first()
             val byDate = monthData.days.associateBy { it.date }
 
-            // Dec 8 (today): combines answered morning check-in + unanswered afternoon active slot.
+            // Dec 8 (today with morning answer): combines answered morning check-in + un-ended afternoon slot.
             val dec8 = byDate.getValue(todayIst)
             assertTrue(dec8.isToday)
             assertEquals(DayStatus.GREEN, dec8.evaluation.status)
             assertTrue(dec8.evaluation.hasUnanswered)
             assertEquals(listOf(Answer.ATTENDED, null), dec8.classes.map { it.answer })
+            assertEquals(listOf(true, false), dec8.classes.map { it.hasEnded })
+            assertTrue(dec8.isInAnswerWindow)
+            assertEquals(HolidayEditability.LOCKED_ANSWERED, dec8.holidayEditability)
 
-            // Dec 9 (holiday): YELLOW and empty class list.
+            // Dec 9 (holiday, future): YELLOW, empty class list, and holiday editable.
             val dec9 = byDate.getValue(LocalDate.of(2026, 12, 9))
             assertTrue(dec9.isHoliday)
             assertEquals(DayStatus.HOLIDAY, dec9.evaluation.status)
             assertTrue(dec9.classes.isEmpty())
+            assertEquals(HolidayEditability.ALLOWED, dec9.holidayEditability)
+            assertFalse(dec9.isInAnswerWindow)
+            assertFalse(dec9.isBeforeAnswerWindow)
 
             // Dec 11 (future Friday): GREY with upcoming scheduled class in sheet.
             val dec11 = byDate.getValue(LocalDate.of(2026, 12, 11))
@@ -145,6 +156,15 @@ class CalendarUseCasesTest {
             assertFalse(dec11.evaluation.hasUnanswered)
             assertEquals(1, dec11.classes.size)
             assertEquals("Maths", dec11.classes.first().subjectName)
+            assertFalse(dec11.classes.first().hasEnded)
+            assertEquals(HolidayEditability.ALLOWED, dec11.holidayEditability)
+
+            // Nov 29 (before answer window starting Mon Nov 30): marked as before window and locked past.
+            val novMonth = observeMonth(YearMonth.of(2026, 11)).first()
+            val nov29 = novMonth.days.first { it.date == LocalDate.of(2026, 11, 29) }
+            assertFalse(nov29.isInAnswerWindow)
+            assertTrue(nov29.isBeforeAnswerWindow)
+            assertEquals(HolidayEditability.LOCKED_PAST, nov29.holidayEditability)
         }
 
     private suspend fun seedCalendarTestData() {

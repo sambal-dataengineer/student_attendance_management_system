@@ -14,7 +14,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onChild
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -47,19 +46,10 @@ import com.sambal.attendancetracker.domain.schedule.AppTime
 import com.sambal.attendancetracker.domain.schedule.TimeRange
 import com.sambal.attendancetracker.domain.usecase.AnswerCheckIn
 import com.sambal.attendancetracker.domain.usecase.CalculateWhatIf
-import com.sambal.attendancetracker.domain.usecase.ChangeAnswer
 import com.sambal.attendancetracker.domain.usecase.EnsureCheckIns
-import com.sambal.attendancetracker.domain.usecase.MarkHoliday
-import com.sambal.attendancetracker.domain.usecase.ObserveCheckInHistory
 import com.sambal.attendancetracker.domain.usecase.ObservePendingCheckIns
 import com.sambal.attendancetracker.domain.usecase.ObserveStats
-import com.sambal.attendancetracker.domain.usecase.RemoveHoliday
 import com.sambal.attendancetracker.domain.usecase.UndoLastAnswer
-import com.sambal.attendancetracker.presentation.checkin.HistoryRoute
-import com.sambal.attendancetracker.presentation.checkin.HistoryViewModel
-import com.sambal.attendancetracker.presentation.checkin.PendingRoute
-import com.sambal.attendancetracker.presentation.checkin.PendingViewModel
-import com.sambal.attendancetracker.presentation.checkin.TEST_TAG_HISTORY_UNDO_LAST
 import com.sambal.attendancetracker.presentation.components.answerButtonTag
 import com.sambal.attendancetracker.presentation.navigation.AppRootViewModel
 import com.sambal.attendancetracker.presentation.navigation.AttendanceAppRoot
@@ -83,9 +73,7 @@ import com.sambal.attendancetracker.presentation.timetable.TEST_TAG_START_TIME_P
 import com.sambal.attendancetracker.presentation.timetable.TEST_TAG_SUBJECT_NAME_INPUT
 import com.sambal.attendancetracker.presentation.timetable.TimetableRoute
 import com.sambal.attendancetracker.presentation.timetable.TimetableViewModel
-import com.sambal.attendancetracker.presentation.today.TEST_TAG_TODAY_HISTORY_BUTTON
-import com.sambal.attendancetracker.presentation.today.TEST_TAG_TODAY_PENDING_BADGE
-import com.sambal.attendancetracker.presentation.today.TEST_TAG_TODAY_PENDING_BUTTON
+import com.sambal.attendancetracker.presentation.today.TEST_TAG_TODAY_CALENDAR_DOT
 import com.sambal.attendancetracker.presentation.today.TodayRoute
 import com.sambal.attendancetracker.presentation.today.TodayViewModel
 import kotlinx.coroutines.CoroutineScope
@@ -141,7 +129,8 @@ class TimetableAndTodayUiTest {
                 .allowMainThreadQueries()
                 .build()
         settingsRepository = SettingsRepositoryImpl(database, database.settingsDao())
-        semesterRepository = SemesterRepositoryImpl(database, database.semesterDao())
+        // Align semester start date with mondayClock so EnsureCheckIns does not skip 2026-12-07.
+        semesterRepository = SemesterRepositoryImpl(database, database.semesterDao(), clock = mondayClock)
         subjectRepository =
             SubjectRepositoryImpl(
                 database = database,
@@ -452,8 +441,7 @@ class TimetableAndTodayUiTest {
                     holidayRepository = holidayRepository,
                     checkInRepository = checkInRepository,
                 )(mondayClock.instant())
-                checkInRepository
-                    .observeForDate(LocalDate.of(2026, 12, 7))
+                ObservePendingCheckIns(checkInRepository)(mondayClock.instant())
                     .first()
                     .single()
                     .id
@@ -462,9 +450,8 @@ class TimetableAndTodayUiTest {
         launchAppRoot()
 
         composeRule
-            .onNodeWithTag(TEST_TAG_TODAY_PENDING_BADGE, useUnmergedTree = true)
-            .onChild()
-            .assertTextContains("1")
+            .onNodeWithTag(TEST_TAG_TODAY_CALENDAR_DOT, useUnmergedTree = true)
+            .assertIsDisplayed()
         composeRule.onNodeWithTag(answerButtonTag(checkInId, Answer.ATTENDED)).performClick()
 
         val expectedConfirmation =
@@ -473,14 +460,13 @@ class TimetableAndTodayUiTest {
                 context.getString(R.string.confirmation_can_skip, 2)
         composeRule.onNodeWithText(expectedConfirmation).assertIsDisplayed()
         composeRule.onNodeWithTag(answerButtonTag(checkInId, Answer.ATTENDED)).assertDoesNotExist()
-        composeRule.onNodeWithTag(TEST_TAG_TODAY_PENDING_BADGE, useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithTag(TEST_TAG_TODAY_CALENDAR_DOT, useUnmergedTree = true).assertDoesNotExist()
 
         composeRule.onNodeWithText(context.getString(R.string.action_undo_label)).performClick()
         composeRule.onNodeWithTag(answerButtonTag(checkInId, Answer.ATTENDED)).assertIsDisplayed()
         composeRule
-            .onNodeWithTag(TEST_TAG_TODAY_PENDING_BADGE, useUnmergedTree = true)
-            .onChild()
-            .assertTextContains("1")
+            .onNodeWithTag(TEST_TAG_TODAY_CALENDAR_DOT, useUnmergedTree = true)
+            .assertIsDisplayed()
     }
 
     @Test
@@ -515,57 +501,6 @@ class TimetableAndTodayUiTest {
         composeRule.onNodeWithText(context.getString(R.string.stats_what_if_result, 75, 18, 24)).assertIsDisplayed()
     }
 
-    @Test
-    fun pendingAndHistoryScreens_answerCorrectAndUndoLastAnswer() {
-        val checkInId =
-            runBlocking {
-                val sem = semesterRepository.getOrCreateCurrentSemester()
-                val os = subjectRepository.createSubject(sem.id, "OS").subject
-                val slot =
-                    slotRepository.createSlot(
-                        subjectId = os.id,
-                        weekday = AppTime.SUNDAY,
-                        timeRange = TimeRange(LocalTime.of(9, 0), LocalTime.of(9, 50)),
-                        weight = 1,
-                    )
-                settingsRepository.updateSetupProgress(SetupState.ACTIVE, AppTime.MONDAY)
-                progressStore.markBasicsDone()
-                val id = UUID.randomUUID().toString()
-                checkInRepository.insertIdempotently(
-                    CheckIn(
-                        id = id,
-                        subjectId = os.id,
-                        slotId = slot.id,
-                        localDate = LocalDate.of(2026, 12, 6),
-                        timeRange = slot.timeRange,
-                        weight = 1,
-                        dueAt = Instant.parse("2026-12-06T04:20:00Z"),
-                        status = CheckInStatus.NOTIFIED,
-                        updatedAt = Instant.parse("2026-12-06T04:20:00Z"),
-                    ),
-                )
-                id
-            }
-
-        launchAppRoot()
-
-        composeRule.onNodeWithTag(TEST_TAG_TODAY_PENDING_BUTTON).performClick()
-        composeRule.onNodeWithText("OS").assertIsDisplayed()
-        composeRule.onNodeWithTag(answerButtonTag(checkInId, Answer.BUNKED)).performClick()
-        composeRule.onNodeWithText(context.getString(R.string.pending_empty_title)).assertIsDisplayed()
-
-        composeRule.onNodeWithText(context.getString(R.string.pending_title)).assertIsDisplayed()
-        composeRule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-
-        composeRule.onNodeWithTag(TEST_TAG_TODAY_HISTORY_BUTTON).performClick()
-        composeRule.onNodeWithText("OS").performClick()
-        composeRule.onNodeWithTag(answerButtonTag(checkInId, Answer.ATTENDED)).performClick()
-        composeRule.onNodeWithText(context.getString(R.string.history_answer_attended)).assertIsDisplayed()
-
-        composeRule.onNodeWithTag(TEST_TAG_HISTORY_UNDO_LAST).performClick()
-        composeRule.onNodeWithText(context.getString(R.string.history_empty_title)).assertIsDisplayed()
-    }
-
     private fun launchAppRoot() {
         val rootViewModel = AppRootViewModel(progressStore, settingsRepository)
         val onboardingViewModel =
@@ -595,7 +530,6 @@ class TimetableAndTodayUiTest {
             )
         val answerCheckIn = AnswerCheckIn(mondayClock, checkInRepository, holidayRepository)
         val undoLastAnswer = UndoLastAnswer(mondayClock, checkInRepository)
-        val changeAnswer = ChangeAnswer(mondayClock, checkInRepository, holidayRepository)
         val todayViewModel =
             TodayViewModel(
                 clock = mondayClock,
@@ -608,21 +542,6 @@ class TimetableAndTodayUiTest {
                 ensureCheckIns = ensureCheckIns,
                 answerCheckIn = answerCheckIn,
                 undoLastAnswer = undoLastAnswer,
-                markHoliday =
-                    MarkHoliday(
-                        clock = mondayClock,
-                        holidayRepository = holidayRepository,
-                        notificationCanceller = {},
-                        alarmScheduler = {},
-                    ),
-                removeHoliday =
-                    RemoveHoliday(
-                        clock = mondayClock,
-                        holidayRepository = holidayRepository,
-                        ensureCheckIns = ensureCheckIns,
-                        checkInRepository = checkInRepository,
-                        alarmScheduler = {},
-                    ),
                 observePendingCheckIns = ObservePendingCheckIns(checkInRepository),
                 notificationCanceller = {},
                 alarmScheduler = {},
@@ -648,25 +567,6 @@ class TimetableAndTodayUiTest {
                     ),
                 calculateWhatIf = CalculateWhatIf(),
             )
-        val pendingViewModel =
-            PendingViewModel(
-                clock = mondayClock,
-                semesterRepository = semesterRepository,
-                subjectRepository = subjectRepository,
-                observePendingCheckIns = ObservePendingCheckIns(checkInRepository),
-                answerCheckIn = answerCheckIn,
-                undoLastAnswer = undoLastAnswer,
-                notificationCanceller = {},
-            )
-        val historyViewModel =
-            HistoryViewModel(
-                clock = mondayClock,
-                subjectRepository = subjectRepository,
-                observeCheckInHistory = ObserveCheckInHistory(checkInRepository),
-                changeAnswer = changeAnswer,
-                undoLastAnswer = undoLastAnswer,
-                notificationCanceller = {},
-            )
         val settingsViewModel = SettingsViewModel(settingsRepository)
 
         composeRule.setContent {
@@ -676,10 +576,8 @@ class TimetableAndTodayUiTest {
                     rootViewModel = rootViewModel,
                     onboardingViewModelProvider = { _, _ -> onboardingViewModel },
                     onboardingTimetableViewModelProvider = { _, _ -> timetableSetupViewModel },
-                    todayTabContent = { openPending, openHistory, openCalendar ->
+                    todayTabContent = { openCalendar ->
                         TodayRoute(
-                            onOpenPending = openPending,
-                            onOpenHistory = openHistory,
                             onOpenCalendar = openCalendar,
                             areNotificationsEnabled = { true },
                             viewModel = todayViewModel,
@@ -705,18 +603,6 @@ class TimetableAndTodayUiTest {
                             onOpenDeleteData = actions.onOpenDeleteData,
                             areNotificationsEnabled = { true },
                             viewModel = settingsViewModel,
-                        )
-                    },
-                    pendingScreenContent = { onBack ->
-                        PendingRoute(
-                            onNavigateBack = onBack,
-                            viewModel = pendingViewModel,
-                        )
-                    },
-                    historyScreenContent = { onBack ->
-                        HistoryRoute(
-                            onNavigateBack = onBack,
-                            viewModel = historyViewModel,
                         )
                     },
                     addEditClassContent = { entry, onBack ->

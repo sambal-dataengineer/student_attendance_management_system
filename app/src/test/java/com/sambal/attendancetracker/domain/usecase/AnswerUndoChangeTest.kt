@@ -188,6 +188,29 @@ class AnswerUndoChangeTest {
             )
         }
 
+    @Test
+    fun observePendingCheckIns_respectsAnswerWindowStartAndDueAt() =
+        runTest {
+            // Today is Tue 2026-12-08 11:30 IST -> window is Mon 2026-11-30..Tue 2026-12-08.
+            val tuesdayNow = Instant.parse("2026-12-08T06:00:00Z")
+            val oldBeforeWindow =
+                awaitingCheckIn("c-old", localDate = LocalDate.of(2026, 11, 29)).copy(
+                    dueAt = Instant.parse("2026-11-29T05:00:00Z"),
+                )
+            val mondayWindowStart =
+                awaitingCheckIn("c-start", localDate = LocalDate.of(2026, 11, 30)).copy(
+                    dueAt = Instant.parse("2026-11-30T05:00:00Z"),
+                )
+            val futureDueToday =
+                awaitingCheckIn("c-future", localDate = LocalDate.of(2026, 12, 8)).copy(
+                    dueAt = tuesdayNow.plusSeconds(60),
+                )
+            checkInRepository.checkInsFlow.value = listOf(oldBeforeWindow, mondayWindowStart, futureDueToday)
+
+            val pending = ObservePendingCheckIns(checkInRepository)(tuesdayNow).first()
+            assertEquals(listOf("c-start"), pending.map { it.id })
+        }
+
     private fun awaitingCheckIn(
         id: String,
         weight: Int = 1,
