@@ -50,6 +50,22 @@ interface CheckInDao {
 
     @Query(
         """
+        SELECT c.* FROM check_ins c
+        INNER JOIN subjects s ON c.subjectId = s.id
+        WHERE s.semesterId = :semesterId
+          AND c.localDate >= :startDate
+          AND c.localDate <= :endDate
+        ORDER BY c.localDate ASC, c.startTime ASC
+        """,
+    )
+    fun observeForSemesterInDateRange(
+        semesterId: String,
+        startDate: String,
+        endDate: String,
+    ): Flow<List<CheckInEntity>>
+
+    @Query(
+        """
         SELECT
             s.id AS subjectId,
             COALESCE(ob.attendedPeriods, 0) + COALESCE(SUM(

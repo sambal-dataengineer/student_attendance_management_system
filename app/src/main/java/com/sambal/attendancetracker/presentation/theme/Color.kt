@@ -71,3 +71,18 @@ val OnOnTrackContainerDark = Color(0xFFC8F7D4)
 val BehindRedDark = Color(0xFFF28B82)
 val BehindContainerDark = Color(0xFF681915)
 val OnBehindContainerDark = Color(0xFFFCDAD7)
+
+// Calendar day state colors (blue mixed/partial, yellow holiday, neutral grey).
+val MixedBlueContainerLight = Color(0xFFD6E8FF)
+val OnMixedBlueContainerLight = Color(0xFF0B3D75)
+val HolidayYellowContainerLight = Color(0xFFFFF0B3)
+val OnHolidayYellowContainerLight = Color(0xFF5C4300)
+val CalendarGreyContainerLight = Color(0xFFE6EBEB)
+val OnCalendarGreyContainerLight = Color(0xFF404949)
+
+val MixedBlueContainerDark = Color(0xFF133F70)
+val OnMixedBlueContainerDark = Color(0xFFCEE3FF)
+val HolidayYellowContainerDark = Color(0xFF5A4300)
+val OnHolidayYellowContainerDark = Color(0xFFFFE794)
+val CalendarGreyContainerDark = Color(0xFF272F30)
+val OnCalendarGreyContainerDark = Color(0xFFBEC8C9)

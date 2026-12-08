@@ -92,6 +92,9 @@ private val MIN_TOUCH_HEIGHT = 48.dp
 private val BADGE_LABEL_PADDING = 12.dp
 private val ICON_GAP = 12.dp
 private val BANNER_BUTTON_BORDER_WIDTH = 1.dp
+private val TOP_BAR_TEXT_HORIZONTAL_PADDING = 8.dp
+private val TOP_BAR_TEXT_VERTICAL_PADDING = 4.dp
+private val CALENDAR_BUTTON_SIZE = 48.dp
 private const val ZERO_INSET = 0
 private const val WEIGHT_TWO = 2
 private const val CHECK_IN_TICK_SECONDS = 30
@@ -99,6 +102,7 @@ private const val CHECK_IN_TICK_SECONDS = 30
 const val TEST_TAG_TODAY_PENDING_BUTTON = "today_pending_button"
 const val TEST_TAG_TODAY_PENDING_BADGE = "today_pending_badge"
 const val TEST_TAG_TODAY_HISTORY_BUTTON = "today_history_button"
+const val TEST_TAG_TODAY_CALENDAR_BUTTON = "today_calendar_button"
 const val TEST_TAG_TODAY_HOLIDAY_BUTTON = "today_holiday_button"
 const val TEST_TAG_TODAY_HOLIDAY_TODAY = "today_holiday_mark_today"
 const val TEST_TAG_TODAY_HOLIDAY_TOMORROW = "today_holiday_mark_tomorrow"
@@ -114,6 +118,7 @@ fun TodayRoute(
     modifier: Modifier = Modifier,
     onOpenPending: () -> Unit = {},
     onOpenHistory: () -> Unit = {},
+    onOpenCalendar: () -> Unit = {},
     areNotificationsEnabled: (() -> Boolean)? = null,
     viewModel: TodayViewModel = hiltViewModel(),
 ) {
@@ -160,6 +165,7 @@ fun TodayRoute(
         snackbarHostState = snackbarHostState,
         onOpenPending = onOpenPending,
         onOpenHistory = onOpenHistory,
+        onOpenCalendar = onOpenCalendar,
         onAnswerCheckIn = viewModel::onAnswerCheckIn,
         onMarkTodayHoliday = { viewModel.onMarkHoliday(TodayViewModel.TODAY_OFFSET_DAYS) },
         onMarkTomorrowHoliday = { viewModel.onMarkHoliday(TodayViewModel.TOMORROW_OFFSET_DAYS) },
@@ -243,6 +249,7 @@ fun TodayScreen(
     onOpenHistory: () -> Unit,
     onAnswerCheckIn: (checkInId: String, answer: Answer) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenCalendar: () -> Unit = {},
     onMarkTodayHoliday: () -> Unit = {},
     onMarkTomorrowHoliday: () -> Unit = {},
     onRequestRemoveTodayHoliday: () -> Unit = {},
@@ -264,6 +271,7 @@ fun TodayScreen(
                 isHolidayTomorrow = state.isHolidayTomorrow,
                 onOpenPending = onOpenPending,
                 onOpenHistory = onOpenHistory,
+                onOpenCalendar = onOpenCalendar,
                 onMarkTodayHoliday = onMarkTodayHoliday,
                 onMarkTomorrowHoliday = onMarkTomorrowHoliday,
                 onRequestRemoveTodayHoliday = onRequestRemoveTodayHoliday,
@@ -425,12 +433,18 @@ private fun TodayTopBar(
     isHolidayTomorrow: Boolean,
     onOpenPending: () -> Unit,
     onOpenHistory: () -> Unit,
+    onOpenCalendar: () -> Unit,
     onMarkTodayHoliday: () -> Unit,
     onMarkTomorrowHoliday: () -> Unit,
     onRequestRemoveTodayHoliday: () -> Unit,
     onRequestRemoveTomorrowHoliday: () -> Unit,
 ) {
     var holidayMenuExpanded by remember { mutableStateOf(false) }
+    val actionPadding =
+        PaddingValues(
+            horizontal = TOP_BAR_TEXT_HORIZONTAL_PADDING,
+            vertical = TOP_BAR_TEXT_VERTICAL_PADDING,
+        )
 
     TopAppBar(
         title = { Text(text = stringResource(R.string.tab_today)) },
@@ -438,6 +452,7 @@ private fun TodayTopBar(
             androidx.compose.foundation.layout.Box {
                 TextButton(
                     onClick = { holidayMenuExpanded = true },
+                    contentPadding = actionPadding,
                     modifier =
                         Modifier
                             .heightIn(min = MIN_TOUCH_HEIGHT)
@@ -505,6 +520,7 @@ private fun TodayTopBar(
                 }
             TextButton(
                 onClick = onOpenPending,
+                contentPadding = actionPadding,
                 modifier =
                     Modifier
                         .heightIn(min = MIN_TOUCH_HEIGHT)
@@ -530,12 +546,25 @@ private fun TodayTopBar(
             }
             TextButton(
                 onClick = onOpenHistory,
+                contentPadding = actionPadding,
                 modifier =
                     Modifier
                         .heightIn(min = MIN_TOUCH_HEIGHT)
                         .testTag(TEST_TAG_TODAY_HISTORY_BUTTON),
             ) {
                 Text(text = stringResource(R.string.today_action_history))
+            }
+            IconButton(
+                onClick = onOpenCalendar,
+                modifier =
+                    Modifier
+                        .heightIn(min = CALENDAR_BUTTON_SIZE)
+                        .testTag(TEST_TAG_TODAY_CALENDAR_BUTTON),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_calendar_month),
+                    contentDescription = stringResource(R.string.today_action_calendar_cd),
+                )
             }
         },
     )

@@ -27,6 +27,7 @@ object AppRoutes {
 
     const val CHECKIN_PENDING = "checkin/pending"
     const val CHECKIN_HISTORY = "checkin/history"
+    const val CHECKIN_CALENDAR = "checkin/calendar"
     const val STATS_UPDATE = "stats/update"
     const val ARG_FROM_ONBOARDING = "fromOnboarding"
     const val NOTIFICATION_PERMISSION =

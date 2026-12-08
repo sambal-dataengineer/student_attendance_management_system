@@ -80,6 +80,7 @@ fun MainShellScreen(
     onEditClass: (weekday: Int, slotId: String, focus: String) -> Unit = { _, _, _ -> },
     onOpenPending: () -> Unit = {},
     onOpenHistory: () -> Unit = {},
+    onOpenCalendar: () -> Unit = {},
     onOpenUpdateStats: () -> Unit = {},
     onOpenReliableReminders: () -> Unit = {},
     onOpenNotificationPermission: () -> Unit = {},
@@ -90,10 +91,12 @@ fun MainShellScreen(
     todayTabContent: @Composable (
         onOpenPending: () -> Unit,
         onOpenHistory: () -> Unit,
-    ) -> Unit = { openPending, openHistory ->
+        onOpenCalendar: () -> Unit,
+    ) -> Unit = { openPending, openHistory, openCalendar ->
         TodayRoute(
             onOpenPending = openPending,
             onOpenHistory = openHistory,
+            onOpenCalendar = openCalendar,
         )
     },
     timetableTabContent: @Composable (
@@ -177,7 +180,7 @@ fun MainShellScreen(
                     .consumeWindowInsets(innerPadding),
         ) {
             composable(AppRoutes.TAB_TODAY) {
-                todayTabContent(onOpenPending, onOpenHistory)
+                todayTabContent(onOpenPending, onOpenHistory, onOpenCalendar)
             }
             composable(AppRoutes.TAB_TIMETABLE) {
                 timetableTabContent(onAddClass, onEditClass)
@@ -199,7 +202,7 @@ private fun MainShellScreenPreview() {
     AttendanceTrackerTheme {
         Surface {
             MainShellScreen(
-                todayTabContent = { _, _ ->
+                todayTabContent = { _, _, _ ->
                     TodayScreen(
                         state = TodayUiState(isLoaded = true),
                         snackbarHostState = androidx.compose.material3.SnackbarHostState(),

@@ -26,6 +26,7 @@ import androidx.navigation.navArgument
 import androidx.navigation.navigation
 import com.sambal.attendancetracker.domain.model.OnboardingStep
 import com.sambal.attendancetracker.domain.schedule.AppTime
+import com.sambal.attendancetracker.presentation.checkin.HistoryCalendarRoute
 import com.sambal.attendancetracker.presentation.checkin.HistoryRoute
 import com.sambal.attendancetracker.presentation.checkin.PendingRoute
 import com.sambal.attendancetracker.presentation.main.MainShellScreen
@@ -71,10 +72,12 @@ fun AttendanceAppRoot(
     todayTabContent: @Composable (
         onOpenPending: () -> Unit,
         onOpenHistory: () -> Unit,
-    ) -> Unit = { openPending, openHistory ->
+        onOpenCalendar: () -> Unit,
+    ) -> Unit = { openPending, openHistory, openCalendar ->
         TodayRoute(
             onOpenPending = openPending,
             onOpenHistory = openHistory,
+            onOpenCalendar = openCalendar,
         )
     },
     timetableTabContent: @Composable (
@@ -101,6 +104,9 @@ fun AttendanceAppRoot(
     },
     historyScreenContent: @Composable (() -> Unit) -> Unit = { onBack ->
         HistoryRoute(onNavigateBack = onBack)
+    },
+    calendarScreenContent: @Composable (() -> Unit) -> Unit = { onBack ->
+        HistoryCalendarRoute(onNavigateBack = onBack)
     },
     updateAttendanceContent: @Composable (() -> Unit) -> Unit = { onBack ->
         UpdateAttendanceRoute(onNavigateBack = onBack)
@@ -165,6 +171,7 @@ fun AttendanceAppRoot(
                     settingsTabContent = settingsTabContent,
                     pendingScreenContent = pendingScreenContent,
                     historyScreenContent = historyScreenContent,
+                    calendarScreenContent = calendarScreenContent,
                     updateAttendanceContent = updateAttendanceContent,
                     addEditClassContent = addEditClassContent,
                     notificationPermissionContent = notificationPermissionContent,
@@ -196,10 +203,12 @@ fun AttendanceNavHost(
     todayTabContent: @Composable (
         onOpenPending: () -> Unit,
         onOpenHistory: () -> Unit,
-    ) -> Unit = { openPending, openHistory ->
+        onOpenCalendar: () -> Unit,
+    ) -> Unit = { openPending, openHistory, openCalendar ->
         TodayRoute(
             onOpenPending = openPending,
             onOpenHistory = openHistory,
+            onOpenCalendar = openCalendar,
         )
     },
     timetableTabContent: @Composable (
@@ -226,6 +235,9 @@ fun AttendanceNavHost(
     },
     historyScreenContent: @Composable (() -> Unit) -> Unit = { onBack ->
         HistoryRoute(onNavigateBack = onBack)
+    },
+    calendarScreenContent: @Composable (() -> Unit) -> Unit = { onBack ->
+        HistoryCalendarRoute(onNavigateBack = onBack)
     },
     updateAttendanceContent: @Composable (() -> Unit) -> Unit = { onBack ->
         UpdateAttendanceRoute(onNavigateBack = onBack)
@@ -493,6 +505,11 @@ fun AttendanceNavHost(
                         launchSingleTop = true
                     }
                 },
+                onOpenCalendar = {
+                    navController.navigate(AppRoutes.CHECKIN_CALENDAR) {
+                        launchSingleTop = true
+                    }
+                },
                 onOpenUpdateStats = {
                     navController.navigate(AppRoutes.STATS_UPDATE) {
                         launchSingleTop = true
@@ -519,6 +536,12 @@ fun AttendanceNavHost(
 
         composable(AppRoutes.CHECKIN_HISTORY) {
             historyScreenContent {
+                navController.popBackStack()
+            }
+        }
+
+        composable(AppRoutes.CHECKIN_CALENDAR) {
+            calendarScreenContent {
                 navController.popBackStack()
             }
         }

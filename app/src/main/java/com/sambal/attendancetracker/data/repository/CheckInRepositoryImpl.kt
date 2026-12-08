@@ -185,6 +185,18 @@ class CheckInRepositoryImpl internal constructor(
     override fun observeForSemester(semesterId: String): Flow<List<CheckIn>> =
         checkInDao.observeForSemester(semesterId).map { entities -> entities.map { it.toDomain() } }
 
+    override fun observeForSemesterInDateRange(
+        semesterId: String,
+        startDate: LocalDate,
+        endDate: LocalDate,
+    ): Flow<List<CheckIn>> =
+        checkInDao
+            .observeForSemesterInDateRange(
+                semesterId = semesterId,
+                startDate = startDate.toString(),
+                endDate = endDate.toString(),
+            ).map { entities -> entities.map { it.toDomain() } }
+
     override suspend fun updateStatus(
         checkInId: String,
         status: CheckInStatus,

@@ -607,6 +607,15 @@ internal class FakeCheckInRepository(
                 .sortedWith(compareBy<CheckIn> { it.localDate }.thenBy { it.timeRange.start })
         }
 
+    override fun observeForSemesterInDateRange(
+        semesterId: String,
+        startDate: LocalDate,
+        endDate: LocalDate,
+    ): Flow<List<CheckIn>> =
+        observeForSemester(semesterId).map { list ->
+            list.filter { !it.localDate.isBefore(startDate) && !it.localDate.isAfter(endDate) }
+        }
+
     override suspend fun updateStatus(
         checkInId: String,
         status: CheckInStatus,

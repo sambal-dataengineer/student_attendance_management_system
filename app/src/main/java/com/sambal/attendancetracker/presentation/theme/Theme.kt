@@ -19,6 +19,12 @@ data class AttendanceSemanticColors(
     val behind: Color,
     val behindContainer: Color,
     val onBehindContainer: Color,
+    val mixedContainer: Color,
+    val onMixedContainer: Color,
+    val holidayContainer: Color,
+    val onHolidayContainer: Color,
+    val calendarGreyContainer: Color,
+    val onCalendarGreyContainer: Color,
 )
 
 private val LightSemanticColors =
@@ -29,6 +35,12 @@ private val LightSemanticColors =
         behind = BehindRedLight,
         behindContainer = BehindContainerLight,
         onBehindContainer = OnBehindContainerLight,
+        mixedContainer = MixedBlueContainerLight,
+        onMixedContainer = OnMixedBlueContainerLight,
+        holidayContainer = HolidayYellowContainerLight,
+        onHolidayContainer = OnHolidayYellowContainerLight,
+        calendarGreyContainer = CalendarGreyContainerLight,
+        onCalendarGreyContainer = OnCalendarGreyContainerLight,
     )
 
 private val DarkSemanticColors =
@@ -39,6 +51,12 @@ private val DarkSemanticColors =
         behind = BehindRedDark,
         behindContainer = BehindContainerDark,
         onBehindContainer = OnBehindContainerDark,
+        mixedContainer = MixedBlueContainerDark,
+        onMixedContainer = OnMixedBlueContainerDark,
+        holidayContainer = HolidayYellowContainerDark,
+        onHolidayContainer = OnHolidayYellowContainerDark,
+        calendarGreyContainer = CalendarGreyContainerDark,
+        onCalendarGreyContainer = OnCalendarGreyContainerDark,
     )
 
 private val LocalAttendanceSemanticColors =

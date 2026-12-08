@@ -205,6 +205,38 @@
     <string name="history_answer_cancelled">🚫 Cancelled</string>
     <string name="history_answer_holiday">🎉 Holiday</string>
 
+    <!-- History calendar -->
+    <string name="today_action_calendar_cd">History calendar</string>
+    <string name="calendar_title">History calendar</string>
+    <string name="calendar_prev_month_cd">Previous month</string>
+    <string name="calendar_next_month_cd">Next month</string>
+    <string name="calendar_legend_attended">Attended</string>
+    <string name="calendar_legend_absent">Absent</string>
+    <string name="calendar_legend_mixed">Mixed / Partial</string>
+    <string name="calendar_legend_holiday">Holiday</string>
+    <string name="calendar_legend_grey">No classes / Future</string>
+    <string name="calendar_legend_unanswered">Not answered</string>
+    <string name="calendar_sheet_holiday">🏖 Holiday</string>
+    <string name="calendar_sheet_no_classes">No classes</string>
+    <string name="calendar_result_attended">Attended</string>
+    <string name="calendar_result_absent">Absent</string>
+    <string name="calendar_result_partial">Partial</string>
+    <string name="calendar_result_bunked">Bunked</string>
+    <string name="calendar_result_cancelled">Cancelled</string>
+    <string name="calendar_result_holiday">Holiday</string>
+    <string name="calendar_result_not_answered">Not answered</string>
+    <string name="calendar_day_cd_holiday">%1$s, Holiday</string>
+    <string name="calendar_day_cd_future">%1$s, Upcoming</string>
+    <string name="calendar_day_cd_no_classes">%1$s, No classes</string>
+    <string name="calendar_day_cd_attended">%1$s, Attended all classes</string>
+    <string name="calendar_day_cd_attended_unanswered">%1$s, Attended all classes, some not answered</string>
+    <string name="calendar_day_cd_absent">%1$s, Absent all classes</string>
+    <string name="calendar_day_cd_absent_unanswered">%1$s, Absent all classes, some not answered</string>
+    <string name="calendar_day_cd_mixed">%1$s, Mixed or partial attendance</string>
+    <string name="calendar_day_cd_mixed_unanswered">%1$s, Mixed or partial attendance, some not answered</string>
+    <string name="calendar_day_cd_unanswered">%1$s, Not answered</string>
+    <string name="calendar_day_cd_today_suffix">%1$s, Today</string>
+
     <!-- Stats -->
     <string name="stats_empty_title">No attendance yet</string>
     <string name="stats_empty_body">Your percentages and skip or need counts will appear here once you answer check-ins.</string>

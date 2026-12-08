@@ -55,6 +55,13 @@ interface CheckInRepository {
     /** Observes all check-ins in [semesterId] ordered by date ascending, then start time ascending. */
     fun observeForSemester(semesterId: String): Flow<List<CheckIn>>
 
+    /** Observes check-ins in [semesterId] within [startDate]..[endDate] inclusive (1 visible month). */
+    fun observeForSemesterInDateRange(
+        semesterId: String,
+        startDate: LocalDate,
+        endDate: LocalDate,
+    ): Flow<List<CheckIn>>
+
     /** Updates delivery status (e.g. SCHEDULED -> NOTIFIED or MISSED). */
     suspend fun updateStatus(
         checkInId: String,

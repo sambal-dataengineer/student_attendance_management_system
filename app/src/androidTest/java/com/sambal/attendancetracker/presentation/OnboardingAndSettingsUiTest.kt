@@ -357,10 +357,11 @@ class OnboardingAndSettingsUiTest {
                     rootViewModel = rootViewModel,
                     onboardingViewModelProvider = { _, _ -> onboardingViewModel },
                     onboardingTimetableViewModelProvider = { _, _ -> timetableSetupViewModel },
-                    todayTabContent = { openPending, openHistory ->
+                    todayTabContent = { openPending, openHistory, openCalendar ->
                         TodayRoute(
                             onOpenPending = openPending,
                             onOpenHistory = openHistory,
+                            onOpenCalendar = openCalendar,
                             areNotificationsEnabled = areNotificationsEnabled,
                             viewModel = todayViewModel,
                         )
